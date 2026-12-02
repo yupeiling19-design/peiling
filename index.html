@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>微醺靈魂調酒測驗｜探索你的內在調酒靈魂</title>
+  <meta name="description" content="15道日常情境題，測出你專屬的飲品人格特質、性格缺陷與靈魂調酒配對分析。">
+  
+  <!-- Google Fonts: Cinzel, Playfair Display, Noto Serif TC & Noto Sans TC -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=Playfair+Display:ital,wght@0,600;0,700;0,900;1,400;1,600&family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@600;700;900&display=swap" rel="stylesheet">
+  
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Background Ambience & Canvas Effervescence -->
+  <div class="bg-ambient">
+    <div class="ambient-orb orb-1"></div>
+    <div class="ambient-orb orb-2"></div>
+    <div class="ambient-orb orb-3"></div>
+    <canvas id="bg-bubbles-canvas" class="bg-bubbles-canvas"></canvas>
+    <div class="ambient-noise"></div>
+  </div>
+
+  <div class="app-container">
+    <!-- Top Bar with Vintage Bar Sign -->
+    <header class="top-bar">
+      <div class="brand-badge">
+        <span class="sparkle">✦</span>
+        <span class="brand-title">BAR AURA</span>
+        <span class="brand-divider">|</span>
+        <span class="brand-sub">微醺靈魂特調所</span>
+      </div>
+      <div class="top-bar-controls">
+        <button id="btn-toggle-audio" class="audio-toggle-btn" type="button" title="切換微醺音效">
+          <span class="audio-icon">🔔</span>
+          <span id="audio-status-text">音效開啟</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- VIEW 1: INTRO COVER -->
+    <main id="view-intro" class="view active">
+      <section class="intro-card ornate-frame">
+        <!-- Art Deco Corner Ornaments -->
+        <div class="corner-decor top-left"></div>
+        <div class="corner-decor top-right"></div>
+        <div class="corner-decor bottom-left"></div>
+        <div class="corner-decor bottom-right"></div>
+
+        <!-- Marquee Tag -->
+        <div class="marquee-tag">
+          <span class="star-accent">✦</span>
+          <span>THE SPEAKEASY ALCHEMY</span>
+          <span class="star-accent">✦</span>
+        </div>
+
+        <!-- Hero Cocktail Display with Glow Halo -->
+        <div class="intro-hero-visual">
+          <div class="hero-halo"></div>
+          <div class="cocktail-hero-icon">🍸</div>
+          <div class="floating-sparkle sp-1">✦</div>
+          <div class="floating-sparkle sp-2">✦</div>
+          <div class="floating-sparkle sp-3">✦</div>
+        </div>
+
+        <h1 class="intro-title">
+          <span class="title-sub">SOUL COCKTAIL TEST</span>
+          <span class="title-main">你的內在調酒靈魂是什麼？</span>
+        </h1>
+
+        <div class="deco-divider">
+          <span class="deco-line"></span>
+          <span class="deco-symbol">✦ 🍸 ✦</span>
+          <span class="deco-line"></span>
+        </div>
+
+        <p class="intro-desc">
+          每一款調酒，都是靈魂調酒師為生命調配的專屬配方。<br>
+          在日常生活的細微選擇中，映照出你最真實的個性底蘊。<br>
+          請放鬆心情走進微醺吧檯，回答 15 道生活抉擇題，為自己特調出一杯靈魂之飲。
+        </p>
+
+        <div class="feature-pills">
+          <div class="pill-item"><span class="pill-icon">✨</span> 15 道日常情境抉擇</div>
+          <div class="pill-item"><span class="pill-icon">🍸</span> 6 大經典調酒人格</div>
+          <div class="pill-item"><span class="pill-icon">🔍</span> 深度暗面弱點剖析</div>
+          <div class="pill-item"><span class="pill-icon">❤️</span> 靈魂共飲配對指南</div>
+        </div>
+
+        <div style="margin: 32px 0 20px;">
+          <button id="btn-start-quiz" class="btn-primary glow-gold" type="button">
+            <span class="btn-text">開始調製你的靈魂之飲</span>
+            <span class="btn-arrow">➔</span>
+          </button>
+        </div>
+
+        <div class="cocktail-preview-row">
+          <div class="preview-title">✦ 6 款經典微醺靈魂 ✦</div>
+          <div class="preview-pills-list">
+            <span class="cocktail-mini-tag"><span class="cocktail-dot" style="background: #10B981;"></span>莫西多</span>
+            <span class="cocktail-mini-tag"><span class="cocktail-dot" style="background: #0EA5E9;"></span>藍色夏威夷</span>
+            <span class="cocktail-mini-tag"><span class="cocktail-dot" style="background: #EAB308;"></span>瑪格麗特</span>
+            <span class="cocktail-mini-tag"><span class="cocktail-dot" style="background: #F43F5E;"></span>新加坡司令</span>
+            <span class="cocktail-mini-tag"><span class="cocktail-dot" style="background: #D97706;"></span>長島冰茶</span>
+            <span class="cocktail-mini-tag"><span class="cocktail-dot" style="background: #DC2626;"></span>血腥瑪麗</span>
+          </div>
+        </div>
+
+        <!-- Homepage Bottom-Right Share QR Code & Copy Link Dock -->
+        <div class="homepage-qr-dock">
+          <div class="qr-card">
+            <div class="qr-header">
+              <span class="qr-sparkle">✦</span>
+              <span class="qr-title">手機掃碼立即測驗</span>
+              <span class="qr-sparkle">✦</span>
+            </div>
+            <div class="qr-canvas-box">
+              <canvas id="homepage-qr-canvas" width="130" height="130"></canvas>
+            </div>
+            <div class="qr-url-preview">
+              <span class="url-label">📱 手機專屬連結：</span>
+              <div id="qr-target-url-text" class="url-text" title="點擊可查看完整網址">載入中...</div>
+            </div>
+            <div id="qr-custom-input-box" class="qr-custom-input-box" style="display: none;">
+              <input id="input-custom-url" type="text" placeholder="輸入自訂線上網址或區域IP..." class="qr-custom-input" />
+              <button id="btn-save-custom-url" class="btn-save-url" type="button">更新</button>
+            </div>
+            <div class="qr-actions-row">
+              <button id="btn-copy-home-link" class="btn-copy-home-link" type="button" title="點擊複製手機測驗網址">
+                <span class="link-icon">🔗</span>
+                <span>複製測驗連結</span>
+              </button>
+              <button id="btn-toggle-custom-url" class="btn-edit-url" type="button" title="自訂分享網址（例如 GitHub Pages / Vercel）">
+                <span>✏️</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- VIEW 2: QUIZ QUESTIONS -->
+    <main id="view-quiz" class="view">
+      <div class="quiz-header">
+        <div class="part-indicator-row">
+          <span class="deco-star">✦</span>
+          <div id="quiz-part-title" class="quiz-part-indicator">第一部分：生活態度與行動方式</div>
+          <span class="deco-star">✦</span>
+        </div>
+        <div class="progress-container">
+          <div class="progress-bar-outer">
+            <div id="progress-bar-fill" class="progress-bar-fill">
+              <span class="progress-bubble"></span>
+            </div>
+          </div>
+          <div id="progress-text" class="progress-text">1 / 15</div>
+        </div>
+      </div>
+
+      <section class="question-card ornate-frame">
+        <div class="corner-decor top-left"></div>
+        <div class="corner-decor top-right"></div>
+        <div class="corner-decor bottom-left"></div>
+        <div class="corner-decor bottom-right"></div>
+
+        <div class="question-badge-row">
+          <span id="question-number-badge" class="question-number-badge">✦ 微醺情境 01 / 15 ✦</span>
+          <span class="cocktail-shaker-icon">🕯️</span>
+        </div>
+
+        <h2 id="question-title" class="question-title">第 1 題｜臨時的週末邀約</h2>
+        
+        <div class="scenario-box">
+          <div class="scenario-quote-mark left">“</div>
+          <div id="question-scenario" class="question-scenario">
+            朋友突然傳訊息邀你週末出門，但沒有任何行程規劃，你會怎麼做？
+          </div>
+          <div class="scenario-quote-mark right">”</div>
+        </div>
+
+        <div id="options-container" class="options-grid">
+          <!-- Dynamic Option Buttons rendered by app.js -->
+        </div>
+      </section>
+
+      <footer class="quiz-footer">
+        <button id="btn-prev-question" class="btn-secondary" type="button" disabled>
+          <span>←</span>
+          <span>上一題</span>
+        </button>
+        <span class="quiz-hint-text">✦ 傾聽內心直覺，點擊即可進入下一杯 ✦</span>
+      </footer>
+    </main>
+
+    <!-- VIEW 3: RESULTS (3 LAYERS) -->
+    <main id="view-results" class="view">
+      <!-- Result Navigation Tabs -->
+      <nav class="result-header-tabs" aria-label="測驗結果分頁">
+        <button class="result-tab-btn active" data-layer="1" type="button">
+          <span class="tab-icon">🍸</span>
+          <span class="tab-text">1. 調酒人格</span>
+        </button>
+        <button class="result-tab-btn" data-layer="2" type="button">
+          <span class="tab-icon">🎭</span>
+          <span class="tab-text">2. 性格缺陷</span>
+        </button>
+        <button class="result-tab-btn" data-layer="3" type="button">
+          <span class="tab-icon">❤️</span>
+          <span class="tab-text">3. 配對分析</span>
+        </button>
+      </nav>
+
+      <!-- ==============================================
+           LAYER 1: MAIN PERSONALITY RESULT
+           ============================================== -->
+      <article id="result-layer-1" class="content-card ornate-frame">
+        <div class="corner-decor top-left"></div>
+        <div class="corner-decor top-right"></div>
+        <div class="corner-decor bottom-left"></div>
+        <div class="corner-decor bottom-right"></div>
+
+        <div class="card-vintage-header">
+          <span class="vintage-serial">BAR AURA SPECIAL RESERVE // NO. 001</span>
+          <span class="vintage-stamp">SIGNATURE</span>
+        </div>
+
+        <div class="cocktail-hero-block">
+          <div class="glass-art-wrapper">
+            <div class="glass-art-glow"></div>
+            <div id="result-glass-svg">
+              <!-- Rendered SVG Glass -->
+            </div>
+          </div>
+          
+          <div id="result-archetype-badge" class="result-archetype-badge">
+            🍸 陽光型的自由主義者
+          </div>
+          
+          <h2 id="result-name-zh" class="result-name-zh">莫西多</h2>
+          <div id="result-name-en" class="result-name-en">MOJITO</div>
+
+          <!-- Decorative Gold Quote Box -->
+          <div class="result-quote-box">
+            <span class="big-quote-glyph">“</span>
+            <div id="result-quote" class="quote-text">
+              「我不是不負責任，只是不想把人生過得太沉重。」
+            </div>
+            <span class="big-quote-glyph right">”</span>
+          </div>
+        </div>
+
+        <div class="deco-divider">
+          <span class="deco-line"></span>
+          <span class="deco-symbol">✦ TASTING NOTES ✦</span>
+          <span class="deco-line"></span>
+        </div>
+
+        <!-- Specifications Grid -->
+        <div class="specs-grid">
+          <div class="spec-item">
+            <div class="spec-label">✦ 視覺印象</div>
+            <div id="spec-impression" class="spec-value">清新、明亮、充滿生命力</div>
+          </div>
+          <div class="spec-item">
+            <div class="spec-label">✦ 原料意象</div>
+            <div id="spec-ingredients" class="spec-value">薄荷、萊姆、氣泡水、蘭姆酒</div>
+          </div>
+          <div class="spec-item">
+            <div class="spec-label">✦ 口感酒感</div>
+            <div id="spec-flavor" class="spec-value">風味清爽，帶有酸甜與薄荷香氣。</div>
+          </div>
+          <div class="spec-item">
+            <div class="spec-label">✦ 視覺關鍵字</div>
+            <div id="visual-tags-container" class="tag-list">
+              <!-- Tags -->
+            </div>
+          </div>
+        </div>
+
+        <!-- Personification Deep Dive -->
+        <div class="narrative-section">
+          <h3 class="section-heading">
+            <span class="icon">✨</span>
+            <span>擬人化靈魂解析</span>
+          </h3>
+          <p id="result-narrative" class="narrative-p">
+            如果莫西多是一個人，他會是團體裡最容易與人打成一片的角色...
+          </p>
+          <div class="personality-tags-box">
+            <div class="tags-label">✦ 人格核心關鍵字：</div>
+            <div id="personality-tags-container" class="tag-list">
+              <!-- Tags -->
+            </div>
+          </div>
+        </div>
+
+        <!-- Secondary Personality & Scores Breakdown -->
+        <div class="scores-breakdown-box">
+          <div id="secondary-personality-box">
+            <!-- Secondary personality info -->
+          </div>
+
+          <h3 class="section-heading" style="font-size: 1.15rem; margin-top: 24px;">
+            <span class="icon">📊</span>
+            <span>六維調酒人格風味光譜</span>
+          </h3>
+          <div id="score-bars-container" class="score-bars-container">
+            <!-- 6 Score bars -->
+          </div>
+        </div>
+
+        <!-- Right Bottom Floating Action Button (Requirement 1) -->
+        <div class="action-dock-bottom">
+          <button id="btn-goto-flaws" class="btn-dock-right" type="button">
+            <span class="btn-sparkle">✦</span>
+            <span>點我了解自己的另一面</span>
+            <span class="btn-arrow">➔</span>
+          </button>
+        </div>
+      </article>
+
+      <!-- ==============================================
+           LAYER 2: PERSONALITY FLAWS (性格缺陷)
+           ============================================== -->
+      <article id="result-layer-2" class="content-card ornate-frame shadow-mode" style="display: none;">
+        <div class="corner-decor top-left"></div>
+        <div class="corner-decor top-right"></div>
+        <div class="corner-decor bottom-left"></div>
+        <div class="corner-decor bottom-right"></div>
+
+        <div class="card-vintage-header">
+          <span class="vintage-serial">CONFIDENTIAL TASTING RECORD // THE SHADOW</span>
+          <span class="vintage-stamp danger">SHADOW</span>
+        </div>
+
+        <div class="flaws-header">
+          <span class="flaws-hero-tag">✦ SHADOW ARCHETYPE ✦</span>
+          <h2 id="flaw-hero-title" class="flaw-hero-title">
+            莫西多｜陽光自由者
+          </h2>
+          <div id="flaw-keywords-container" class="flaws-keywords-container">
+            <!-- Flaw tags -->
+          </div>
+        </div>
+
+        <div class="deco-divider">
+          <span class="deco-line"></span>
+          <span class="deco-symbol">✦ 盲點與弱點 ✦</span>
+          <span class="deco-line"></span>
+        </div>
+
+        <div style="margin-bottom: 24px;">
+          <h3 class="section-heading">
+            <span class="icon">🔍</span>
+            <span>性格盲點深度剖析</span>
+          </h3>
+          <p id="flaw-description" class="narrative-p">
+            莫西多總是帶著樂觀的態度面對生活，但這份隨性有時也會成為他的弱點...
+          </p>
+        </div>
+
+        <!-- Hidden Vulnerability Card -->
+        <div class="weakness-card">
+          <div class="weakness-icon">⚠️</div>
+          <div>
+            <div class="weakness-title">✦ 隱藏弱點</div>
+            <div id="flaw-weakness-text" class="weakness-text">
+              害怕被束縛，因此不容易長久堅持。
+            </div>
+          </div>
+        </div>
+
+        <!-- Growth Direction Card -->
+        <div class="growth-card">
+          <div class="growth-icon">🌱</div>
+          <div>
+            <div class="growth-title">✦ 需要學習的方向</div>
+            <div id="flaw-growth-text" class="growth-text">
+              練習堅持與承擔責任
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Bottom Floating Action Button (Requirement 2) -->
+        <div class="action-dock-bottom">
+          <button id="btn-back-to-results" class="btn-dock-back" type="button">
+            <span>← 返回主要人格</span>
+          </button>
+          <button id="btn-goto-matches" class="btn-dock-right" type="button">
+            <span class="btn-sparkle">✦</span>
+            <span>點我了解更多</span>
+            <span class="btn-arrow">➔</span>
+          </button>
+        </div>
+      </article>
+
+      <!-- ==============================================
+           LAYER 3: COMPATIBILITY ANALYSIS (配對分析)
+           ============================================== -->
+      <article id="result-layer-3" class="content-card ornate-frame" style="display: none;">
+        <div class="corner-decor top-left"></div>
+        <div class="corner-decor top-right"></div>
+        <div class="corner-decor bottom-left"></div>
+        <div class="corner-decor bottom-right"></div>
+
+        <div class="card-vintage-header">
+          <span class="vintage-serial">BAR AURA // COMPATIBILITY ALCHEMY</span>
+          <span class="vintage-stamp">PAIRING</span>
+        </div>
+
+        <div style="text-align: center; margin-bottom: 28px;">
+          <span class="brand-badge" style="margin-bottom: 12px;">✦ RELATIONSHIP DYNAMICS ✦</span>
+          <h2 class="pairing-main-title">
+            靈魂共飲配對指南
+          </h2>
+          <p class="pairing-sub-desc">
+            探索你與其他調酒人格如何相處、互補與化解潛在摩擦
+          </p>
+        </div>
+
+        <!-- Traits & Inner Needs Summary -->
+        <div class="traits-summary-box">
+          <div style="margin-bottom: 12px;">
+            <strong class="gold-label">【性格特質】：</strong>
+            <span id="pairing-traits" style="color: #cbd5e1;">樂觀、熱情、隨性、喜歡自由。</span>
+          </div>
+          <div>
+            <strong class="gold-label">【內在需求】：</strong>
+            <span id="pairing-inner-needs" style="color: #cbd5e1;">希望被理解、保有個人空間，不喜歡受到過多限制。</span>
+          </div>
+        </div>
+
+        <div class="deco-divider">
+          <span class="deco-line"></span>
+          <span class="deco-symbol">✦ 互補默契 ✦</span>
+          <span class="deco-line"></span>
+        </div>
+
+        <!-- Best Matches (2 types) -->
+        <h3 class="section-heading">
+          <span class="icon">❤️</span>
+          <span>誰最適合與你相處？（互補默契夥伴）</span>
+        </h3>
+        <div id="pairing-matches-container" class="pairing-grid">
+          <!-- Rendered 2 Good Matches -->
+        </div>
+
+        <div class="deco-divider" style="margin-top: 32px;">
+          <span class="deco-line"></span>
+          <span class="deco-symbol">✦ 關係相處挑戰 ✦</span>
+          <span class="deco-line"></span>
+        </div>
+
+        <!-- Challenging Match (1 type) -->
+        <h3 class="section-heading">
+          <span class="icon">⚡</span>
+          <span>誰最容易與你產生摩擦？（相處磨合特調）</span>
+        </h3>
+        <div id="pairing-challenging-container" class="pairing-grid">
+          <!-- Rendered 1 Challenging Match -->
+        </div>
+
+        <!-- Match Partner Chat Entry Button (Requirement) -->
+        <div class="match-chat-launch-container">
+          <div class="deco-divider">
+            <span class="deco-line"></span>
+            <span class="deco-symbol">✦ 吧檯深夜連線 ✦</span>
+            <span class="deco-line"></span>
+          </div>
+          <button id="btn-start-partner-chat" class="btn-partner-chat" type="button">
+            <span class="chat-btn-glow"></span>
+            <span class="chat-btn-icon">🍸 💬</span>
+            <span class="chat-btn-text">和你的夥伴對話</span>
+            <span class="chat-btn-arrow">➔</span>
+          </button>
+          <p class="match-chat-hint">✦ 尋找同時正在線上的契合夥伴，開啟專屬微醺對話室 ✦</p>
+        </div>
+
+        <!-- Final Actions -->
+        <div class="final-actions-row">
+          <button id="btn-back-to-flaws" class="btn-secondary" type="button">
+            <span>← 查看性格缺陷</span>
+          </button>
+          <button id="btn-download-card" class="btn-primary" type="button">
+            <span>📸 下載精美調酒卡</span>
+          </button>
+          <button id="btn-share-modal" class="btn-secondary" type="button">
+            <span>📤 分享結果文字</span>
+          </button>
+          <button id="btn-retake-quiz" class="btn-secondary" type="button">
+            <span>🔄 重新測驗</span>
+          </button>
+        </div>
+      </article>
+    </main>
+
+    <!-- VIEW 4: DIALOGUE ROOM (和你的夥伴對話室) -->
+    <main id="view-chatroom" class="view">
+      <section class="chatroom-card ornate-frame">
+        <div class="corner-decor top-left"></div>
+        <div class="corner-decor top-right"></div>
+        <div class="corner-decor bottom-left"></div>
+        <div class="corner-decor bottom-right"></div>
+
+        <!-- Chat Header Bar -->
+        <div class="chat-header-bar">
+          <div class="partner-meta">
+            <div id="partner-avatar-glass" class="partner-glass-icon">🍸</div>
+            <div>
+              <div class="partner-title-row">
+                <span id="chat-partner-name" class="partner-name">尋找夥伴中...</span>
+                <span id="chat-partner-cocktail" class="partner-cocktail-badge">特調夥伴</span>
+              </div>
+              <div class="partner-status-row">
+                <span id="chat-partner-status-dot" class="status-dot connecting"></span>
+                <span id="chat-partner-status-text" class="partner-status-text">連線吧檯中</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Top-Right Widget: 【我也想聊聊】 & 【我想換個話題】 -->
+          <div class="chat-top-right-group">
+            <div id="also-want-widget" class="also-want-widget">
+              <span class="also-want-label">✦ 我也想聊聊：</span>
+              <span id="also-want-topic-badge" class="also-want-topic-badge">等待選擇</span>
+            </div>
+            <button id="btn-switch-topic" class="btn-switch-topic" type="button" title="更換為【我也想聊聊】主題">
+              <span class="icon">🔄</span>
+              <span>我想換個話題</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Re-matching Banner / Alert -->
+        <div id="chat-status-banner" class="chat-status-banner" style="display: none;">
+          <span class="banner-icon">⚠️</span>
+          <span id="chat-status-banner-text">對方已退出，正在為您重新配對適合相處的人...</span>
+          <div class="banner-spinner"></div>
+        </div>
+
+        <!-- Matching Search Overlay -->
+        <div id="chat-matching-overlay" class="chat-matching-overlay">
+          <div class="matching-glass-anim">🍸</div>
+          <h3 class="matching-title">正在吧檯尋找同時在線的契合夥伴...</h3>
+          <p class="matching-sub">尋找測驗結果最適合與你相處的微醺靈魂</p>
+          <div class="matching-dots-pulse">
+            <span>●</span><span>●</span><span>●</span>
+          </div>
+        </div>
+
+        <!-- Topic Selection Modal: 【你今天想討論的主題】 -->
+        <div id="topic-selection-modal" class="topic-selection-modal" style="display: none;">
+          <div class="topic-modal-inner">
+            <div class="topic-modal-badge">✦ BAR AURA LOUNGE ✦</div>
+            <h3 class="topic-modal-heading">你今天想討論的主題</h3>
+            <p class="topic-modal-subheading">率先按下選項的一方將決定本次主題，另一方的主題將保留於右上角【我也想聊聊】</p>
+            
+            <div class="topic-buttons-grid">
+              <button class="topic-select-btn" data-topic="love" type="button">
+                <span class="t-emoji">🌹</span>
+                <span class="t-title">愛情觀</span>
+              </button>
+              <button class="topic-select-btn" data-topic="relations" type="button">
+                <span class="t-emoji">🤝</span>
+                <span class="t-title">人際關係</span>
+              </button>
+              <button class="topic-select-btn" data-topic="movie" type="button">
+                <span class="t-emoji">🎬</span>
+                <span class="t-title">電影</span>
+              </button>
+              <button class="topic-select-btn" data-topic="interests" type="button">
+                <span class="t-emoji">🎨</span>
+                <span class="t-title">興趣</span>
+              </button>
+              <button class="topic-select-btn" data-topic="lifestyle" type="button">
+                <span class="t-emoji">☕</span>
+                <span class="t-title">生活習慣</span>
+              </button>
+              <button class="topic-select-btn" data-topic="free" type="button">
+                <span class="t-emoji">💬</span>
+                <span class="t-title">自由聊天</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Active Topic Strip -->
+        <div class="active-topic-strip">
+          <div class="active-topic-left">
+            <span class="strip-label">✦ 當前主題：</span>
+            <span id="active-topic-display" class="active-topic-display">愛情觀</span>
+            <span id="active-topic-chooser-role" class="active-topic-chooser-role">（由你提問）</span>
+          </div>
+          <button id="btn-toggle-prompts" class="btn-toggle-prompts" type="button">
+            <span>主題提問題庫</span>
+            <span id="prompts-toggle-arrow">▼</span>
+          </button>
+        </div>
+
+        <!-- Question Prompts Accordion (3 preset questions + 4th 自由聊天) -->
+        <div id="chat-prompts-tray" class="chat-prompts-tray">
+          <div class="prompts-tray-header">
+            <span>✦ 點選下方問題向夥伴提問，或直接切換為【自由聊天】自行打字：</span>
+          </div>
+          <div id="prompts-options-container" class="prompts-options-container">
+            <!-- 3 preset questions + 4th 自由聊天 generated by app.js -->
+          </div>
+        </div>
+
+        <!-- Chat Messages Scroll Area -->
+        <div id="chat-messages-box" class="chat-messages-box">
+          <!-- Rendered messages -->
+        </div>
+
+        <!-- Chat Input Bar -->
+        <div class="chat-input-bar">
+          <input id="chat-input-text" type="text" placeholder="輸入你想說的話，或從上方選擇話題提問..." class="chat-input-field" maxlength="200" />
+          <button id="btn-send-chat" class="btn-send-chat" type="button">
+            <span>送出</span>
+            <span>➔</span>
+          </button>
+        </div>
+
+        <!-- Chat Bottom Exit Dock -->
+        <div class="chat-bottom-dock">
+          <button id="btn-leave-chat" class="btn-leave-chat" type="button">
+            <span>☕ 和你聊天很開心，我先離開了</span>
+          </button>
+        </div>
+      </section>
+    </main>
+
+    <!-- Modal for Sharing Result -->
+    <div id="modal-overlay" class="modal-overlay">
+      <div class="modal-box ornate-frame">
+        <div class="corner-decor top-left"></div>
+        <div class="corner-decor top-right"></div>
+        <div class="corner-decor bottom-left"></div>
+        <div class="corner-decor bottom-right"></div>
+
+        <button id="modal-close" class="modal-close" type="button">✕</button>
+        <h3 class="modal-title">
+          ✦ 分享你的微醺靈魂 ✦
+        </h3>
+        <p class="modal-desc">
+          已為你生成專屬測驗結果摘要，可點擊複製發布到 IG / Threads / LINE！
+        </p>
+        <textarea id="share-text-preview" rows="8" readonly class="share-textarea"></textarea>
+        <div style="display: flex; justify-content: flex-end; gap: 10px;">
+          <button id="btn-copy-share-text" class="btn-primary" type="button">
+            <span>📋 一鍵複製文字</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Hidden Canvas for Generating Downloadable Card -->
+    <canvas id="export-card-canvas" width="800" height="1200" style="display: none;"></canvas>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast">
+      <span class="toast-sparkle">✦</span>
+      <span id="toast-message">通知訊息</span>
+    </div>
+  </div>
+
+  <!-- Scripts -->
+  <script src="qrcode.min.js"></script>
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
