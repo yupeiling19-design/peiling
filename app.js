@@ -1204,7 +1204,7 @@ function initRealtimeEngine() {
     let changed = false;
     CHAT_STATE.onlinePeers.forEach((peer, uid) => {
       const lastSeen = peer._receivedAt || 0;
-      if (now - lastSeen > 35000) {
+      if (now - lastSeen > 60000) {
         CHAT_STATE.onlinePeers.delete(uid);
         changed = true;
         if (CHAT_STATE.partner && CHAT_STATE.partner.id === uid && APP_STATE.phase === "chatting") {
@@ -1215,7 +1215,7 @@ function initRealtimeEngine() {
     if (
       CHAT_STATE.partner &&
       APP_STATE.phase === "chatting" &&
-      now - CHAT_STATE.lastPartnerActivityAt > 25000 &&
+      now - CHAT_STATE.lastPartnerActivityAt > 60000 &&
       now - CHAT_STATE.roomJoinedAt >= 10000
     ) {
       scheduleOrTriggerPartnerExit("對方已斷線離開");
@@ -1412,7 +1412,7 @@ function getActiveOtherPeers() {
   const now = Date.now();
   const list = [];
   CHAT_STATE.onlinePeers.forEach((peer) => {
-    if (peer.userId !== CHAT_STATE.myUserId && now - (peer._receivedAt || 0) <= 35000) {
+    if (peer.userId !== CHAT_STATE.myUserId && now - (peer._receivedAt || 0) <= 60000) {
       list.push(peer);
     }
   });
@@ -1775,12 +1775,12 @@ function evaluateWaitingMatch() {
   const roomId = `r_${pairIds[0].slice(-6)}_${pairIds[1].slice(-6)}_${Math.random().toString(36).substring(2, 6)}`;
   const offerId = "off_" + Math.random().toString(36).substring(2, 9);
 
-  // Give 15s if target is reading Results page (needs to tap Accept), or 5s if already waiting
-  const timeoutMs = chosen.phase === "waiting" ? 5000 : 15000;
+  // Give 60s (1 minute) if target is reading Results page (needs to tap Accept), or 10s if already waiting
+  const timeoutMs = chosen.phase === "waiting" ? 10000 : 60000;
   const chosenDrink = QUIZ_DATA.cocktails[chosen.cocktailCode] || QUIZ_DATA.cocktails["A"];
   if (chosen.phase === "results" && DOM.matchingTitle && DOM.matchingSub) {
     DOM.matchingTitle.textContent = `已配對到【${chosen.nickname || "玩家"}】（${chosenDrink.name}）`;
-    DOM.matchingSub.textContent = "已送出對話邀請，正在等待對方於測驗結果頁點擊進入對話室（約 15 秒）...";
+    DOM.matchingSub.textContent = "已送出對話邀請，正在等待對方於測驗結果頁點擊進入對話室（待機最多 1 分鐘）...";
   }
 
   CHAT_STATE.pendingOffer = {
