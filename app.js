@@ -4,6 +4,8 @@
 // ========================================================
 
 const APP_STATE = {
+  nickname: "",
+  phase: "intro", // "intro" | "quiz" | "results" | "waiting" | "chatting"
   currentQuestionIndex: 0,
   answers: [], // Array of option types ('A', 'B', etc.)
   scores: { A: 0, B: 0, C: 0, D: 0, E: 0, F: 0 },
@@ -196,7 +198,7 @@ class EffervescenceCanvas {
 // ========================================================
 // Mobile URL & Standard QR Code Generator
 // ========================================================
-const DEFAULT_MOBILE_URL = "https://yinchen.tw/zh-TW/courses/ai/final-project?member=db741797-5ee5-48ce-b2ff-6573d33fb55f&lang=zh-Hant-TW#key=id13dVCyiQnjLSpHsIA8X0mxxe0ZKxSwH6OFzYytfk8";
+const DEFAULT_MOBILE_URL = "https://yupeiling19-design.github.io/peiling/";
 
 function getActiveMobileURL() {
   const custom = localStorage.getItem("bar_aura_custom_url");
@@ -276,6 +278,9 @@ const DOM = {
   viewChatroom: document.getElementById("view-chatroom"),
   
   btnStart: document.getElementById("btn-start-quiz"),
+  inputPlayerNickname: document.getElementById("input-player-nickname"),
+  loungeOnlinePill: document.getElementById("lounge-online-pill"),
+  loungeOnlineText: document.getElementById("lounge-online-text"),
   btnPrev: document.getElementById("btn-prev-question"),
   btnToggleAudio: document.getElementById("btn-toggle-audio"),
   audioStatusText: document.getElementById("audio-status-text"),
@@ -345,7 +350,16 @@ const DOM = {
   chatStatusBanner: document.getElementById("chat-status-banner"),
   chatStatusBannerText: document.getElementById("chat-status-banner-text"),
   chatMatchingOverlay: document.getElementById("chat-matching-overlay"),
+  matchingGlassAnim: document.getElementById("matching-glass-anim"),
+  matchingTitle: document.getElementById("matching-title"),
+  matchingSub: document.getElementById("matching-sub"),
+  matchingDotsPulse: document.getElementById("matching-dots-pulse"),
+  matchingActionsRow: document.getElementById("matching-actions-row"),
+  btnRetryMatch: document.getElementById("btn-retry-match"),
+  btnCancelMatch: document.getElementById("btn-cancel-match"),
   topicSelectionModal: document.getElementById("topic-selection-modal"),
+  topicModalHeading: document.getElementById("topic-modal-heading"),
+  topicModalSubheading: document.getElementById("topic-modal-subheading"),
   activeTopicDisplay: document.getElementById("active-topic-display"),
   activeTopicChooserRole: document.getElementById("active-topic-chooser-role"),
   btnTogglePrompts: document.getElementById("btn-toggle-prompts"),
@@ -533,11 +547,36 @@ function switchResultLayer(layerNumber) {
 // ========================================================
 // Quiz Flow Logic (No manual tie-breaker selection)
 // ========================================================
-function startQuiz() {
+function startQuiz(isRetake = false) {
+  let nick = APP_STATE.nickname;
+  if (!isRetake && DOM.inputPlayerNickname) {
+    nick = DOM.inputPlayerNickname.value.trim();
+  } else if (!nick && DOM.inputPlayerNickname) {
+    nick = DOM.inputPlayerNickname.value.trim();
+  }
+
+  if (!nick) {
+    if (DOM.inputPlayerNickname) {
+      DOM.inputPlayerNickname.classList.remove("error-shake");
+      void DOM.inputPlayerNickname.offsetWidth;
+      DOM.inputPlayerNickname.classList.add("error-shake");
+      DOM.inputPlayerNickname.focus();
+    }
+    showToast("🍸 請先填寫你的暱稱，再進入吧檯調酒！");
+    return;
+  }
+
+  APP_STATE.nickname = nick;
+  try {
+    sessionStorage.setItem("bar_aura_nickname", nick);
+  } catch (e) {}
+
   sfx.playGlassClink();
   APP_STATE.currentQuestionIndex = 0;
   APP_STATE.answers = [];
   APP_STATE.scores = { A: 0, B: 0, C: 0, D: 0, E: 0, F: 0 };
+  APP_STATE.phase = "quiz";
+  publishPresenceNow();
   renderCurrentQuestion();
   showView(DOM.viewQuiz);
 }
@@ -642,6 +681,8 @@ function displayResults(primaryCode, secondaryCode) {
   const secondary = QUIZ_DATA.cocktails[secondaryCode];
   APP_STATE.primaryCocktail = primary;
   APP_STATE.secondaryCocktail = secondary;
+  APP_STATE.phase = "results";
+  publishPresenceNow();
 
   // Apply Theme CSS Variables
   const root = document.documentElement;
@@ -653,7 +694,8 @@ function displayResults(primaryCode, secondaryCode) {
 
   // --- LAYER 1: 主要人格結果 ---
   DOM.glassSvgWrapper.innerHTML = getCocktailSVG(primary.code);
-  DOM.resultArchetypeBadge.textContent = `🍸 ${primary.archetypeFull}`;
+  const nickPrefix = APP_STATE.nickname ? `${APP_STATE.nickname} 的靈魂調酒｜` : "";
+  DOM.resultArchetypeBadge.textContent = `🍸 ${nickPrefix}${primary.archetypeFull}`;
   DOM.resultNameZh.textContent = primary.name;
   DOM.resultNameEn.textContent = primary.enName;
   DOM.resultQuote.textContent = primary.quote;
@@ -787,7 +829,8 @@ function generateDownloadableCard() {
   ctx.fillStyle = "#d4af37";
   ctx.font = "bold 15px 'Cinzel', serif";
   ctx.textAlign = "center";
-  ctx.fillText("✦ BAR AURA SPECIAL RESERVE // SOUL SPIRIT ✦", W / 2, 80);
+  const headerNick = APP_STATE.nickname ? `BAR AURA // ${APP_STATE.nickname} 的微醺靈魂` : "✦ BAR AURA SPECIAL RESERVE // SOUL SPIRIT ✦";
+  ctx.fillText(headerNick, W / 2, 80);
 
   ctx.fillStyle = p.themeColor;
   ctx.font = "bold 20px 'Noto Serif TC', serif";
@@ -904,151 +947,883 @@ function generateDownloadableCard() {
 }
 
 // ========================================================
-// Dialogue Room & Cross-Tab Matching Engine
+// Real-Time Multi-Device Player Matchmaking & Chatroom
+// (MQTT over WSS + Local BroadcastChannel, Zero Bots)
 // ========================================================
-const CHAT_STATE = {
-  myUserId: "user_" + Math.random().toString(36).substring(2, 9),
-  partner: null,
-  activeTopicId: "love",
-  alsoWantTopicId: "relations",
-  topicChooser: "me", // "me" or "partner"
-  isPromptsOpen: true,
-  isMatching: false,
-  broadcastChannel: null,
-  simulatedTimer: null
-};
+const MQTT_BROKERS = [
+  "wss://mqtt.eclipseprojects.io/mqtt",
+  "wss://broker.hivemq.com:8884/mqtt"
+];
+const MQTT_PREFIX = "bar-aura/yupeiling19-design/peiling/v2";
 
-// Initialize BroadcastChannel for local cross-tab real-time communication
-function initBroadcastChannel() {
-  if (typeof BroadcastChannel !== "undefined") {
-    CHAT_STATE.broadcastChannel = new BroadcastChannel("bar_aura_lounge_channel");
-    CHAT_STATE.broadcastChannel.onmessage = (event) => {
-      handleChannelMessage(event.data);
-    };
+function getOrCreateTabUserId() {
+  try {
+    const existing = sessionStorage.getItem("bar_aura_tab_uid");
+    if (existing) return existing;
+    const uid = "u_" + Math.random().toString(36).substring(2, 9) + "_" + Date.now().toString(36).slice(-4);
+    sessionStorage.setItem("bar_aura_tab_uid", uid);
+    return uid;
+  } catch (e) {
+    return "u_" + Math.random().toString(36).substring(2, 9) + "_" + Date.now().toString(36).slice(-4);
   }
 }
 
-function handleChannelMessage(data) {
-  if (!data || !CHAT_STATE.partner) return;
+function escapeHTML(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
 
-  // Verify partner ID matches
-  if (data.fromId !== CHAT_STATE.partner.id) return;
+function createMsgId() {
+  return CHAT_STATE.myUserId + "_" + Date.now().toString(36) + "_" + Math.random().toString(36).substring(2, 7);
+}
 
-  switch (data.type) {
+const CHAT_STATE = {
+  myUserId: getOrCreateTabUserId(),
+  mqttClient: null,
+  mqttConnected: false,
+  brokerIndex: 0,
+  broadcastChannel: null,
+
+  onlinePeers: new Map(), // userId -> { userId, nickname, phase, cocktailCode, compatibleCodes, roomId, ts }
+  seenMsgIds: new Set(),
+  recentlyRejected: new Map(), // userId -> expiryTs
+
+  partner: null, // { id, nickname, cocktail }
+  roomId: null,
+  pendingOffer: null, // { offerId, targetId, roomId, timer }
+
+  activeTopicId: null,
+  alsoWantTopicId: null,
+  topicChooser: null, // "me" | "partner"
+  alsoTopicOwner: null, // "me" | "partner"
+  firstSelectionMeta: null, // { topicId, ownerId, ts }
+  isPromptsOpen: true,
+
+  matchSearchTimer: null,
+  heartbeatTimer: null,
+  cleanupTimer: null
+};
+
+function markMsgSeen(msgId) {
+  if (!msgId) return false;
+  if (CHAT_STATE.seenMsgIds.has(msgId)) return true;
+  CHAT_STATE.seenMsgIds.add(msgId);
+  if (CHAT_STATE.seenMsgIds.size > 500) {
+    const first = CHAT_STATE.seenMsgIds.values().next().value;
+    CHAT_STATE.seenMsgIds.delete(first);
+  }
+  return false;
+}
+
+function buildPresencePayload() {
+  const p = APP_STATE.primaryCocktail;
+  return {
+    userId: CHAT_STATE.myUserId,
+    nickname: APP_STATE.nickname || "訪客",
+    phase: APP_STATE.phase,
+    cocktailCode: p ? p.code : null,
+    compatibleCodes: p ? p.compatibility.matches.map((m) => m.type) : [],
+    roomId: CHAT_STATE.roomId || null,
+    ts: Date.now()
+  };
+}
+
+function publishPresenceNow() {
+  const payload = buildPresencePayload();
+  if (CHAT_STATE.mqttClient && CHAT_STATE.mqttConnected) {
+    try {
+      CHAT_STATE.mqttClient.publish(
+        `${MQTT_PREFIX}/presence/${CHAT_STATE.myUserId}`,
+        JSON.stringify(payload),
+        { retain: true, qos: 0 }
+      );
+    } catch (e) {}
+  }
+  if (CHAT_STATE.broadcastChannel) {
+    try {
+      CHAT_STATE.broadcastChannel.postMessage({
+        type: "BC_PRESENCE",
+        peer: payload
+      });
+    } catch (e) {}
+  }
+}
+
+function clearPresenceOnExit() {
+  if (CHAT_STATE.roomId && CHAT_STATE.partner) {
+    sendRoomEvent({
+      type: "PARTNER_EXIT",
+      fromId: CHAT_STATE.myUserId,
+      msgId: createMsgId()
+    });
+  }
+  if (CHAT_STATE.mqttClient && CHAT_STATE.mqttConnected) {
+    try {
+      CHAT_STATE.mqttClient.publish(
+        `${MQTT_PREFIX}/presence/${CHAT_STATE.myUserId}`,
+        "",
+        { retain: true, qos: 0 }
+      );
+    } catch (e) {}
+  }
+  if (CHAT_STATE.broadcastChannel) {
+    try {
+      CHAT_STATE.broadcastChannel.postMessage({
+        type: "BC_PRESENCE_OFF",
+        userId: CHAT_STATE.myUserId
+      });
+    } catch (e) {}
+  }
+}
+
+function sendSignalToPeer(targetUserId, signalObj) {
+  const packet = Object.assign({}, signalObj, {
+    fromId: CHAT_STATE.myUserId,
+    msgId: signalObj.msgId || createMsgId(),
+    ts: Date.now()
+  });
+
+  if (CHAT_STATE.mqttClient && CHAT_STATE.mqttConnected) {
+    try {
+      CHAT_STATE.mqttClient.publish(
+        `${MQTT_PREFIX}/signal/${targetUserId}`,
+        JSON.stringify(packet),
+        { retain: false, qos: 1 }
+      );
+    } catch (e) {}
+  }
+  if (CHAT_STATE.broadcastChannel) {
+    try {
+      CHAT_STATE.broadcastChannel.postMessage({
+        type: "BC_SIGNAL",
+        targetUserId,
+        packet
+      });
+    } catch (e) {}
+  }
+}
+
+function sendRoomEvent(eventObj) {
+  if (!CHAT_STATE.roomId) return;
+  const packet = Object.assign({}, eventObj, {
+    fromId: CHAT_STATE.myUserId,
+    roomId: CHAT_STATE.roomId,
+    msgId: eventObj.msgId || createMsgId(),
+    ts: eventObj.ts || Date.now()
+  });
+
+  if (CHAT_STATE.mqttClient && CHAT_STATE.mqttConnected) {
+    try {
+      CHAT_STATE.mqttClient.publish(
+        `${MQTT_PREFIX}/room/${CHAT_STATE.roomId}`,
+        JSON.stringify(packet),
+        { retain: false, qos: 1 }
+      );
+    } catch (e) {}
+  }
+  if (CHAT_STATE.broadcastChannel) {
+    try {
+      CHAT_STATE.broadcastChannel.postMessage({
+        type: "BC_ROOM",
+        roomId: CHAT_STATE.roomId,
+        packet
+      });
+    } catch (e) {}
+  }
+}
+
+function initRealtimeEngine() {
+  // 1. BroadcastChannel for same-browser tabs
+  if (typeof BroadcastChannel !== "undefined") {
+    CHAT_STATE.broadcastChannel = new BroadcastChannel("bar_aura_peiling_v2_local");
+    CHAT_STATE.broadcastChannel.onmessage = (event) => {
+      const msg = event.data;
+      if (!msg) return;
+      if (msg.type === "BC_PRESENCE" && msg.peer) {
+        handlePeerPresence(msg.peer);
+      } else if (msg.type === "BC_HELLO") {
+        publishPresenceNow();
+      } else if (msg.type === "BC_PRESENCE_OFF" && msg.userId) {
+        handlePeerOffline(msg.userId);
+      } else if (msg.type === "BC_SIGNAL" && msg.targetUserId === CHAT_STATE.myUserId && msg.packet) {
+        handleSignalPacket(msg.packet);
+      } else if (msg.type === "BC_ROOM" && msg.roomId === CHAT_STATE.roomId && msg.packet) {
+        handleRoomPacket(msg.packet);
+      }
+    };
+    try {
+      CHAT_STATE.broadcastChannel.postMessage({ type: "BC_HELLO", userId: CHAT_STATE.myUserId });
+    } catch (e) {}
+  }
+
+  // 2. MQTT over WSS for real cross-device players
+  connectMqttWithFallback(0);
+
+  // 3. Heartbeat & stale peer cleanup
+  clearInterval(CHAT_STATE.heartbeatTimer);
+  CHAT_STATE.heartbeatTimer = setInterval(() => {
+    publishPresenceNow();
+  }, 8000);
+
+  clearInterval(CHAT_STATE.cleanupTimer);
+  CHAT_STATE.cleanupTimer = setInterval(() => {
+    const now = Date.now();
+    let changed = false;
+    CHAT_STATE.onlinePeers.forEach((peer, uid) => {
+      if (now - peer.ts > 28000) {
+        CHAT_STATE.onlinePeers.delete(uid);
+        changed = true;
+        if (CHAT_STATE.partner && CHAT_STATE.partner.id === uid && APP_STATE.phase === "chatting") {
+          handlePartnerExit("對方連線逾時已離開");
+        }
+      }
+    });
+    CHAT_STATE.recentlyRejected.forEach((exp, uid) => {
+      if (now > exp) CHAT_STATE.recentlyRejected.delete(uid);
+    });
+    if (changed) updateLoungeOnlineUI();
+  }, 5000);
+}
+
+function connectMqttWithFallback(brokerIdx) {
+  if (typeof mqtt === "undefined" || typeof mqtt.connect !== "function") {
+    updateLoungeOnlineUI();
+    return;
+  }
+  if (brokerIdx >= MQTT_BROKERS.length) {
+    CHAT_STATE.mqttConnected = false;
+    updateLoungeOnlineUI();
+    return;
+  }
+
+  CHAT_STATE.brokerIndex = brokerIdx;
+  const brokerUrl = MQTT_BROKERS[brokerIdx];
+  let didEverConnect = false;
+
+  try {
+    const client = mqtt.connect(brokerUrl, {
+      clientId: "baraura_" + CHAT_STATE.myUserId,
+      clean: true,
+      connectTimeout: 7000,
+      keepalive: 20,
+      reconnectPeriod: 4000,
+      will: {
+        topic: `${MQTT_PREFIX}/presence/${CHAT_STATE.myUserId}`,
+        payload: "",
+        retain: true,
+        qos: 0
+      }
+    });
+
+    CHAT_STATE.mqttClient = client;
+
+    client.on("connect", () => {
+      didEverConnect = true;
+      CHAT_STATE.mqttConnected = true;
+      client.subscribe(`${MQTT_PREFIX}/presence/+`);
+      client.subscribe(`${MQTT_PREFIX}/signal/${CHAT_STATE.myUserId}`);
+      if (CHAT_STATE.roomId) {
+        client.subscribe(`${MQTT_PREFIX}/room/${CHAT_STATE.roomId}`);
+      }
+      publishPresenceNow();
+      updateLoungeOnlineUI();
+    });
+
+    client.on("message", (topic, payloadBuf) => {
+      const payloadStr = payloadBuf ? payloadBuf.toString() : "";
+      const presencePrefix = `${MQTT_PREFIX}/presence/`;
+      const mySignalTopic = `${MQTT_PREFIX}/signal/${CHAT_STATE.myUserId}`;
+      const myRoomTopic = CHAT_STATE.roomId ? `${MQTT_PREFIX}/room/${CHAT_STATE.roomId}` : null;
+
+      if (topic.startsWith(presencePrefix)) {
+        const peerId = topic.slice(presencePrefix.length);
+        if (!peerId || peerId === CHAT_STATE.myUserId) return;
+        if (!payloadStr) {
+          handlePeerOffline(peerId);
+        } else {
+          try {
+            const peer = JSON.parse(payloadStr);
+            handlePeerPresence(peer);
+          } catch (e) {}
+        }
+      } else if (topic === mySignalTopic) {
+        try {
+          handleSignalPacket(JSON.parse(payloadStr));
+        } catch (e) {}
+      } else if (myRoomTopic && topic === myRoomTopic) {
+        try {
+          handleRoomPacket(JSON.parse(payloadStr));
+        } catch (e) {}
+      }
+    });
+
+    client.on("offline", () => {
+      CHAT_STATE.mqttConnected = false;
+      updateLoungeOnlineUI();
+    });
+
+    client.on("error", () => {
+      if (!didEverConnect) {
+        try { client.end(true); } catch (e) {}
+        connectMqttWithFallback(brokerIdx + 1);
+      }
+    });
+
+    client.on("close", () => {
+      if (!didEverConnect) {
+        try { client.end(true); } catch (e) {}
+        connectMqttWithFallback(brokerIdx + 1);
+      }
+    });
+  } catch (err) {
+    connectMqttWithFallback(brokerIdx + 1);
+  }
+}
+
+function handlePeerPresence(peer) {
+  if (!peer || !peer.userId || peer.userId === CHAT_STATE.myUserId) return;
+  if (!peer.ts || Date.now() - peer.ts > 30000) return;
+
+  CHAT_STATE.onlinePeers.set(peer.userId, peer);
+  updateLoungeOnlineUI();
+
+  // If partner was in our room and switched out of chatting (e.g., exited cleanly)
+  if (
+    CHAT_STATE.partner &&
+    CHAT_STATE.partner.id === peer.userId &&
+    APP_STATE.phase === "chatting" &&
+    peer.phase !== "chatting" &&
+    peer.roomId !== CHAT_STATE.roomId
+  ) {
+    handlePartnerExit("對方已退出對話室");
+    return;
+  }
+
+  // If I am waiting for a real match, check immediately if this peer can match!
+  if (APP_STATE.phase === "waiting" && !CHAT_STATE.partner && !CHAT_STATE.pendingOffer) {
+    if (peer.phase === "waiting" && isCompatiblePeer(peer)) {
+      evaluateWaitingMatch();
+    } else if (DOM.matchingActionsRow && DOM.matchingActionsRow.style.display === "flex") {
+      // Refresh waiting count subtext while showing "目前無人在線"
+      showNoOnlineUsersState();
+    }
+  }
+}
+
+function handlePeerOffline(peerId) {
+  if (!peerId || peerId === CHAT_STATE.myUserId) return;
+  CHAT_STATE.onlinePeers.delete(peerId);
+  updateLoungeOnlineUI();
+
+  if (CHAT_STATE.partner && CHAT_STATE.partner.id === peerId && APP_STATE.phase === "chatting") {
+    handlePartnerExit("對方已離線");
+    return;
+  }
+
+  if (APP_STATE.phase === "waiting" && !CHAT_STATE.partner && DOM.matchingActionsRow && DOM.matchingActionsRow.style.display === "flex") {
+    showNoOnlineUsersState();
+  }
+}
+
+function updateLoungeOnlineUI() {
+  if (!DOM.loungeOnlinePill || !DOM.loungeOnlineText) return;
+  const dot = DOM.loungeOnlinePill.querySelector(".lounge-dot");
+  const count = getActiveOtherPeers().length;
+
+  if (CHAT_STATE.mqttConnected || CHAT_STATE.broadcastChannel) {
+    if (dot) dot.className = count > 0 ? "lounge-dot online" : "lounge-dot offline";
+    if (count > 0) {
+      DOM.loungeOnlineText.textContent = `目前吧檯有 ${count} 位真實玩家在線`;
+    } else {
+      DOM.loungeOnlineText.textContent = CHAT_STATE.mqttConnected
+        ? "即時大廳已連線｜目前無其他真人在線"
+        : "目前無其他真人在線（離線模式）";
+    }
+  } else {
+    if (dot) dot.className = "lounge-dot connecting";
+    DOM.loungeOnlineText.textContent = "正在連線吧檯即時大廳...";
+  }
+}
+
+function getActiveOtherPeers() {
+  const now = Date.now();
+  const list = [];
+  CHAT_STATE.onlinePeers.forEach((peer) => {
+    if (peer.userId !== CHAT_STATE.myUserId && now - peer.ts <= 30000) {
+      list.push(peer);
+    }
+  });
+  return list;
+}
+
+function isCompatiblePeer(peer) {
+  const p = APP_STATE.primaryCocktail;
+  if (!p || !peer || !peer.cocktailCode) return false;
+  const myMatches = p.compatibility.matches.map((m) => m.type);
+  const peerMatches = Array.isArray(peer.compatibleCodes) ? peer.compatibleCodes : [];
+  return myMatches.includes(peer.cocktailCode) || peerMatches.includes(p.code);
+}
+
+function isMutualCompatible(peer) {
+  const p = APP_STATE.primaryCocktail;
+  if (!p || !peer || !peer.cocktailCode) return false;
+  const myMatches = p.compatibility.matches.map((m) => m.type);
+  const peerMatches = Array.isArray(peer.compatibleCodes) ? peer.compatibleCodes : [];
+  return myMatches.includes(peer.cocktailCode) && peerMatches.includes(p.code);
+}
+
+function handleSignalPacket(packet) {
+  if (!packet || packet.fromId === CHAT_STATE.myUserId) return;
+  if (markMsgSeen(packet.msgId)) return;
+
+  if (packet.type === "MATCH_OFFER") {
+    const fromUser = packet.fromUser;
+    if (!fromUser || !fromUser.userId) return;
+
+    // Not currently waiting for a match -> tell caller we're busy
+    if (APP_STATE.phase !== "waiting" || CHAT_STATE.partner) {
+      sendSignalToPeer(fromUser.userId, { type: "MATCH_BUSY", offerId: packet.offerId });
+      return;
+    }
+
+    // Check compatibility
+    const tempPeer = {
+      userId: fromUser.userId,
+      cocktailCode: fromUser.cocktailCode,
+      compatibleCodes: fromUser.compatibleCodes || []
+    };
+    if (!isCompatiblePeer(tempPeer)) {
+      sendSignalToPeer(fromUser.userId, { type: "MATCH_BUSY", offerId: packet.offerId });
+      return;
+    }
+
+    // Simultaneous offer race resolution
+    if (CHAT_STATE.pendingOffer) {
+      if (CHAT_STATE.pendingOffer.targetId === fromUser.userId) {
+        if (CHAT_STATE.myUserId < fromUser.userId) {
+          // Wait for them to yield to my roomId
+          return;
+        }
+        // Yield to their roomId
+        clearTimeout(CHAT_STATE.pendingOffer.timer);
+        CHAT_STATE.pendingOffer = null;
+      } else {
+        // Busy negotiating with someone else
+        sendSignalToPeer(fromUser.userId, { type: "MATCH_BUSY", offerId: packet.offerId });
+        return;
+      }
+    }
+
+    // Accept offer!
+    sendSignalToPeer(fromUser.userId, {
+      type: "MATCH_ACCEPT",
+      offerId: packet.offerId,
+      roomId: packet.roomId,
+      fromUser: {
+        userId: CHAT_STATE.myUserId,
+        nickname: APP_STATE.nickname || "訪客",
+        cocktailCode: APP_STATE.primaryCocktail.code
+      }
+    });
+    enterPairedRoom(fromUser, packet.roomId);
+  } else if (packet.type === "MATCH_ACCEPT") {
+    if (
+      APP_STATE.phase === "waiting" &&
+      CHAT_STATE.pendingOffer &&
+      CHAT_STATE.pendingOffer.offerId === packet.offerId &&
+      packet.fromUser
+    ) {
+      clearTimeout(CHAT_STATE.pendingOffer.timer);
+      const roomId = CHAT_STATE.pendingOffer.roomId;
+      CHAT_STATE.pendingOffer = null;
+      enterPairedRoom(packet.fromUser, roomId);
+    }
+  } else if (packet.type === "MATCH_BUSY") {
+    if (CHAT_STATE.pendingOffer && CHAT_STATE.pendingOffer.offerId === packet.offerId) {
+      clearTimeout(CHAT_STATE.pendingOffer.timer);
+      CHAT_STATE.recentlyRejected.set(CHAT_STATE.pendingOffer.targetId, Date.now() + 8000);
+      CHAT_STATE.pendingOffer = null;
+      if (APP_STATE.phase === "waiting" && !CHAT_STATE.partner) {
+        evaluateWaitingMatch();
+      }
+    }
+  }
+}
+
+function handleRoomPacket(packet) {
+  if (!packet || packet.fromId === CHAT_STATE.myUserId) return;
+  if (!CHAT_STATE.partner || packet.fromId !== CHAT_STATE.partner.id) return;
+  if (markMsgSeen(packet.msgId)) return;
+
+  switch (packet.type) {
     case "TOPIC_SELECTED":
-      // The other party chose a topic first!
-      applyTopicDecision(data.topicId, "partner");
+      handlePartnerSelectedMainTopic(packet.topicId, packet.fromId, packet.ts);
+      break;
+
+    case "ALSO_TOPIC_SELECTED":
+      handlePartnerSelectedAlsoTopic(packet.topicId);
       break;
 
     case "TOPIC_SWITCH_REQUEST":
-      // Other party clicked 【我想換個話題】
-      swapActiveTopic();
+      performLocalTopicSwap(false);
       break;
 
     case "CHAT_MESSAGE":
-      appendMessage(data.text, "theirs", CHAT_STATE.partner.name);
+      appendMessage(packet.text, "theirs", CHAT_STATE.partner.nickname);
       sfx.playGlassClink();
       break;
 
     case "PARTNER_EXIT":
-      handlePartnerExit();
+      handlePartnerExit("對方已退出對話室");
       break;
   }
 }
 
-// Start partner chatroom flow
+// Start partner chatroom flow (real players only)
 function startPartnerChat() {
   sfx.playGlassClink();
   showView(DOM.viewChatroom);
 
-  // Clear previous messages
+  // Clean previous state
+  clearTimeout(CHAT_STATE.matchSearchTimer);
+  if (CHAT_STATE.pendingOffer) {
+    clearTimeout(CHAT_STATE.pendingOffer.timer);
+    CHAT_STATE.pendingOffer = null;
+  }
+  unsubscribeCurrentRoom();
+
   DOM.chatMessagesBox.innerHTML = "";
   DOM.chatStatusBanner.style.display = "none";
-  DOM.chatMatchingOverlay.style.display = "flex";
   DOM.topicSelectionModal.style.display = "none";
+  DOM.chatPromptsTray.style.display = "none";
+  DOM.chatInputText.value = "";
+  DOM.chatInputText.disabled = true;
+  DOM.btnSendChat.disabled = true;
+  DOM.btnSwitchTopic.disabled = true;
+  DOM.alsoWantTopicBadge.textContent = "等待選擇";
+  DOM.activeTopicDisplay.textContent = "尚未決定";
+  DOM.activeTopicChooserRole.textContent = "";
 
-  CHAT_STATE.isMatching = true;
+  DOM.chatPartnerName.textContent = "尋找夥伴中...";
+  DOM.chatPartnerCocktail.textContent = "等待真人配對";
+  DOM.chatPartnerStatusDot.className = "status-dot connecting";
+  DOM.chatPartnerStatusText.textContent = "連線吧檯中";
+
   CHAT_STATE.partner = null;
+  CHAT_STATE.roomId = null;
+  APP_STATE.phase = "waiting";
+  publishPresenceNow();
 
-  // Begin matching search (2.2s delay to simulate authentic online bar scan)
-  clearTimeout(CHAT_STATE.simulatedTimer);
-  CHAT_STATE.simulatedTimer = setTimeout(() => {
-    executeMatching();
-  }, 2200);
+  showSearchingOverlay();
+
+  // Wait briefly so retained MQTT / BroadcastChannel presence syncs cleanly
+  CHAT_STATE.matchSearchTimer = setTimeout(() => {
+    evaluateWaitingMatch();
+  }, 1500);
 }
 
-// Execute matching: pick an online patron with a compatible cocktail
-function executeMatching() {
-  const p = APP_STATE.primaryCocktail;
-  if (!p) return;
+function showSearchingOverlay() {
+  DOM.chatMatchingOverlay.style.display = "flex";
+  if (DOM.matchingGlassAnim) DOM.matchingGlassAnim.textContent = "🍸";
+  if (DOM.matchingTitle) DOM.matchingTitle.textContent = "正在吧檯尋找同時在線的真實夥伴...";
+  if (DOM.matchingSub) DOM.matchingSub.textContent = "正在掃描在線且調酒人格契合的真實玩家";
+  if (DOM.matchingDotsPulse) DOM.matchingDotsPulse.style.display = "flex";
+  if (DOM.matchingActionsRow) DOM.matchingActionsRow.style.display = "none";
+}
 
-  // Pick one of the 2 compatible match cocktails
-  const matches = p.compatibility.matches;
-  const chosenMatch = matches[Math.floor(Math.random() * matches.length)];
-  const partnerDrink = QUIZ_DATA.cocktails[chosenMatch.type];
+function showNoOnlineUsersState() {
+  if (APP_STATE.phase !== "waiting" || CHAT_STATE.partner) return;
+  const others = getActiveOtherPeers();
+  const totalOther = others.length;
 
-  const patronNames = ["微醺旅人", "吧檯常客", "深宵調酒師", "夜行漫步者", "靈魂品鑑家"];
-  const randomName = patronNames[Math.floor(Math.random() * patronNames.length)] + " (" + partnerDrink.name + ")";
+  DOM.chatMatchingOverlay.style.display = "flex";
+  if (DOM.matchingGlassAnim) DOM.matchingGlassAnim.textContent = "🕯️";
+  if (DOM.matchingTitle) DOM.matchingTitle.textContent = "目前無人在線";
+  if (DOM.matchingSub) {
+    if (totalOther === 0) {
+      DOM.matchingSub.textContent =
+        "目前沒有其他真人在線。您可保持此畫面等候下一位契合玩家進入，或先返回查看測驗結果。";
+    } else {
+      DOM.matchingSub.textContent =
+        `目前無人在線等待配對的契合夥伴（吧檯另有 ${totalOther} 位真實玩家正在進行測驗或瀏覽結果）。您可留在此畫面等候配對，或先返回查看結果。`;
+    }
+  }
+  if (DOM.matchingDotsPulse) DOM.matchingDotsPulse.style.display = "none";
+  if (DOM.matchingActionsRow) DOM.matchingActionsRow.style.display = "flex";
+}
 
-  CHAT_STATE.partner = {
-    id: "partner_" + Math.random().toString(36).substring(2, 9),
-    name: randomName,
-    cocktail: partnerDrink,
-    isRealPeer: false
+function evaluateWaitingMatch() {
+  if (APP_STATE.phase !== "waiting" || CHAT_STATE.partner || CHAT_STATE.pendingOffer) return;
+
+  const now = Date.now();
+  const candidates = getActiveOtherPeers().filter((peer) => {
+    if (peer.phase !== "waiting") return false;
+    const rejExp = CHAT_STATE.recentlyRejected.get(peer.userId);
+    if (rejExp && now < rejExp) return false;
+    return isCompatiblePeer(peer);
+  });
+
+  if (candidates.length === 0) {
+    showNoOnlineUsersState();
+    return;
+  }
+
+  // Prefer mutual compatibility first, then randomize
+  const mutual = candidates.filter((c) => isMutualCompatible(c));
+  const pool = mutual.length > 0 ? mutual : candidates;
+  const chosen = pool[Math.floor(Math.random() * pool.length)];
+
+  const pairIds = [CHAT_STATE.myUserId, chosen.userId].sort();
+  const roomId = `r_${pairIds[0].slice(-6)}_${pairIds[1].slice(-6)}_${Math.random().toString(36).substring(2, 6)}`;
+  const offerId = "off_" + Math.random().toString(36).substring(2, 9);
+
+  CHAT_STATE.pendingOffer = {
+    offerId,
+    targetId: chosen.userId,
+    roomId,
+    timer: setTimeout(() => {
+      if (CHAT_STATE.pendingOffer && CHAT_STATE.pendingOffer.offerId === offerId) {
+        CHAT_STATE.recentlyRejected.set(chosen.userId, Date.now() + 8000);
+        CHAT_STATE.pendingOffer = null;
+        evaluateWaitingMatch();
+      }
+    }, 3500)
   };
 
-  CHAT_STATE.isMatching = false;
-  DOM.chatMatchingOverlay.style.display = "none";
-
-  // Update header info
-  DOM.chatPartnerName.textContent = partnerDrink.name;
-  DOM.chatPartnerCocktail.textContent = `✦ ${partnerDrink.archetype}`;
-  DOM.chatPartnerStatusDot.className = "status-dot online";
-  DOM.chatPartnerStatusText.textContent = "在線微醺對話中";
-  DOM.partnerAvatarGlass.innerHTML = "🍸";
-
-  // Add system welcome message
-  appendSystemNotice(`✦ 已成功為您連線【${partnerDrink.name}｜${partnerDrink.archetype}】✦`);
-  appendSystemNotice(`契合優勢：${chosenMatch.reason}`);
-
-  // Show Topic Selection Modal: 【你今天想討論的主題】
-  openTopicSelectionModal();
+  sendSignalToPeer(chosen.userId, {
+    type: "MATCH_OFFER",
+    offerId,
+    roomId,
+    fromUser: {
+      userId: CHAT_STATE.myUserId,
+      nickname: APP_STATE.nickname || "訪客",
+      cocktailCode: APP_STATE.primaryCocktail.code,
+      compatibleCodes: APP_STATE.primaryCocktail.compatibility.matches.map((m) => m.type)
+    }
+  });
 }
 
-function openTopicSelectionModal() {
+function unsubscribeCurrentRoom() {
+  if (CHAT_STATE.mqttClient && CHAT_STATE.mqttConnected && CHAT_STATE.roomId) {
+    try {
+      CHAT_STATE.mqttClient.unsubscribe(`${MQTT_PREFIX}/room/${CHAT_STATE.roomId}`);
+    } catch (e) {}
+  }
+}
+
+function enterPairedRoom(partnerUser, roomId) {
+  clearTimeout(CHAT_STATE.matchSearchTimer);
+  if (CHAT_STATE.pendingOffer) {
+    clearTimeout(CHAT_STATE.pendingOffer.timer);
+    CHAT_STATE.pendingOffer = null;
+  }
+
+  const p = APP_STATE.primaryCocktail;
+  const partnerDrink = QUIZ_DATA.cocktails[partnerUser.cocktailCode] || QUIZ_DATA.cocktails["A"];
+  const myNickname = APP_STATE.nickname || "訪客";
+
+  let matchInfo = p.compatibility.matches.find((m) => m.type === partnerDrink.code);
+  if (!matchInfo) {
+    matchInfo = partnerDrink.compatibility.matches.find((m) => m.type === p.code);
+  }
+  const matchReason = matchInfo
+    ? matchInfo.reason
+    : `${p.name} 與 ${partnerDrink.name} 在吧檯相遇，彼此特質正好能激發全新火花。`;
+
+  CHAT_STATE.roomId = roomId;
+  CHAT_STATE.partner = {
+    id: partnerUser.userId,
+    nickname: partnerUser.nickname || "微醺夥伴",
+    cocktail: partnerDrink
+  };
+
+  CHAT_STATE.activeTopicId = null;
+  CHAT_STATE.alsoWantTopicId = null;
+  CHAT_STATE.topicChooser = null;
+  CHAT_STATE.alsoTopicOwner = null;
+  CHAT_STATE.firstSelectionMeta = null;
+
+  APP_STATE.phase = "chatting";
+  if (CHAT_STATE.mqttClient && CHAT_STATE.mqttConnected) {
+    try {
+      CHAT_STATE.mqttClient.subscribe(`${MQTT_PREFIX}/room/${roomId}`);
+    } catch (e) {}
+  }
+  publishPresenceNow();
+
+  sfx.playGlassClink();
+  DOM.chatMatchingOverlay.style.display = "none";
+  DOM.chatStatusBanner.style.display = "none";
+  DOM.chatMessagesBox.innerHTML = "";
+
+  // Update chat header with real partner nickname & drink
+  DOM.chatPartnerName.textContent = CHAT_STATE.partner.nickname;
+  DOM.chatPartnerCocktail.textContent = `✦ ${partnerDrink.name}｜${partnerDrink.archetype}`;
+  DOM.chatPartnerStatusDot.className = "status-dot online";
+  DOM.chatPartnerStatusText.textContent = "真人即時連線中";
+  DOM.partnerAvatarGlass.innerHTML = "🍸";
+
+  DOM.chatInputText.disabled = false;
+  DOM.btnSendChat.disabled = false;
+  DOM.btnSwitchTopic.disabled = true;
+  DOM.alsoWantTopicBadge.textContent = "等待選擇";
+  DOM.activeTopicDisplay.textContent = "請選擇主題";
+  DOM.activeTopicChooserRole.textContent = "";
+
+  appendSystemNotice(`✦ 已成功為【${myNickname}】配對在線玩家【${CHAT_STATE.partner.nickname}】（${partnerDrink.name}｜${partnerDrink.archetype}）✦`);
+  appendSystemNotice(`契合優勢：${matchReason}`);
+
+  openTopicSelectionModal("main");
+}
+
+function openTopicSelectionModal(mode) {
+  if (mode === "also") {
+    const activeData = QUIZ_DATA.chatTopics[CHAT_STATE.activeTopicId] || QUIZ_DATA.chatTopics["love"];
+    if (DOM.topicModalHeading) {
+      DOM.topicModalHeading.textContent = "請選擇「我也想聊聊」的主題";
+    }
+    if (DOM.topicModalSubheading) {
+      DOM.topicModalSubheading.textContent =
+        `✦ ${CHAT_STATE.partner.nickname} 已率先決定本次主題為【${activeData.name}】！請再選一個你想放進右上角【我也想聊聊】的主題：`;
+    }
+  } else {
+    if (DOM.topicModalHeading) {
+      DOM.topicModalHeading.textContent = "你今天想討論的主題";
+    }
+    if (DOM.topicModalSubheading) {
+      DOM.topicModalSubheading.textContent =
+        "率先按下選項的一方將決定本次主題，另一方的主題將保留於右上角【我也想聊聊】";
+    }
+  }
+
+  document.querySelectorAll(".topic-select-btn").forEach((btn) => {
+    const tid = btn.getAttribute("data-topic");
+    btn.disabled = mode === "also" && tid === CHAT_STATE.activeTopicId;
+  });
+
   DOM.topicSelectionModal.style.display = "flex";
 }
 
-function applyTopicDecision(topicId, chooser) {
+function handleMyTopicClick(topicId) {
+  if (!CHAT_STATE.partner) return;
+  sfx.playGlassClink();
+
+  // Case 1: Main topic already decided by partner -> my click sets 【我也想聊聊】
+  if (CHAT_STATE.activeTopicId && CHAT_STATE.topicChooser === "partner") {
+    CHAT_STATE.alsoWantTopicId = topicId;
+    CHAT_STATE.alsoTopicOwner = "me";
+
+    const alsoData = QUIZ_DATA.chatTopics[topicId] || QUIZ_DATA.chatTopics["relations"];
+    DOM.alsoWantTopicBadge.textContent = `${alsoData.icon} ${alsoData.name}`;
+    DOM.btnSwitchTopic.disabled = false;
+    DOM.topicSelectionModal.style.display = "none";
+
+    appendSystemNotice(`✦ 你已將【${alsoData.name}】加入右上角「我也想聊聊」！`);
+    sendRoomEvent({
+      type: "ALSO_TOPIC_SELECTED",
+      topicId
+    });
+    return;
+  }
+
+  // Case 2: I am clicking to decide the main topic
+  if (!CHAT_STATE.firstSelectionMeta) {
+    const now = Date.now();
+    CHAT_STATE.firstSelectionMeta = {
+      topicId,
+      ownerId: CHAT_STATE.myUserId,
+      ts: now
+    };
+    setMainTopicDisplay(topicId, "me");
+    DOM.topicSelectionModal.style.display = "none";
+    appendSystemNotice(`✦ 你率先決定本次討論主題為：【${(QUIZ_DATA.chatTopics[topicId] || QUIZ_DATA.chatTopics["love"]).name}】✦`);
+
+    sendRoomEvent({
+      type: "TOPIC_SELECTED",
+      topicId,
+      ts: now
+    });
+  }
+}
+
+function handlePartnerSelectedMainTopic(topicId, partnerId, partnerTs) {
+  const topicData = QUIZ_DATA.chatTopics[topicId] || QUIZ_DATA.chatTopics["love"];
+
+  // Simultaneous click tie-breaker
+  if (CHAT_STATE.firstSelectionMeta && CHAT_STATE.firstSelectionMeta.ownerId === CHAT_STATE.myUserId) {
+    const myMeta = CHAT_STATE.firstSelectionMeta;
+    const partnerWon = partnerTs < myMeta.ts || (partnerTs === myMeta.ts && partnerId < myMeta.ownerId);
+
+    if (partnerWon) {
+      const myPreviousTopic = myMeta.topicId;
+      CHAT_STATE.firstSelectionMeta = { topicId, ownerId: partnerId, ts: partnerTs };
+      setMainTopicDisplay(topicId, "partner");
+
+      if (myPreviousTopic !== topicId) {
+        CHAT_STATE.alsoWantTopicId = myPreviousTopic;
+        CHAT_STATE.alsoTopicOwner = "me";
+        const alsoData = QUIZ_DATA.chatTopics[myPreviousTopic] || QUIZ_DATA.chatTopics["relations"];
+        DOM.alsoWantTopicBadge.textContent = `${alsoData.icon} ${alsoData.name}`;
+        DOM.btnSwitchTopic.disabled = false;
+        appendSystemNotice(`✦ ${CHAT_STATE.partner.nickname} 搶先一步決定主題【${topicData.name}】，你的【${alsoData.name}】自動保留在「我也想聊聊」！`);
+      } else {
+        appendSystemNotice(`✦ 兩人非常有默契同時選了【${topicData.name}】！請由 ${CHAT_STATE.partner.nickname} 先提問 ✦`);
+      }
+    } else {
+      // I won the tie-breaker; partner's click becomes 【我也想聊聊】
+      if (topicId !== myMeta.topicId) {
+        CHAT_STATE.alsoWantTopicId = topicId;
+        CHAT_STATE.alsoTopicOwner = "partner";
+        DOM.alsoWantTopicBadge.textContent = `${topicData.icon} ${topicData.name}`;
+        DOM.btnSwitchTopic.disabled = false;
+        appendSystemNotice(`✦ ${CHAT_STATE.partner.nickname} 選擇的【${topicData.name}】已加入「我也想聊聊」！`);
+      }
+    }
+    return;
+  }
+
+  // Normal case: partner chose first while I hadn't clicked yet
+  CHAT_STATE.firstSelectionMeta = { topicId, ownerId: partnerId, ts: partnerTs };
+  setMainTopicDisplay(topicId, "partner");
+  appendSystemNotice(`✦ ${CHAT_STATE.partner.nickname} 率先決定本次主題為：【${topicData.name}】✦`);
+
+  // Keep modal open for me to pick 【我也想聊聊】
+  openTopicSelectionModal("also");
+}
+
+function handlePartnerSelectedAlsoTopic(topicId) {
+  CHAT_STATE.alsoWantTopicId = topicId;
+  CHAT_STATE.alsoTopicOwner = "partner";
+  const alsoData = QUIZ_DATA.chatTopics[topicId] || QUIZ_DATA.chatTopics["relations"];
+  DOM.alsoWantTopicBadge.textContent = `${alsoData.icon} ${alsoData.name}`;
+  DOM.btnSwitchTopic.disabled = false;
+  appendSystemNotice(`✦ ${CHAT_STATE.partner.nickname} 將【${alsoData.name}】加入右上角「我也想聊聊」！`);
+}
+
+function setMainTopicDisplay(topicId, chooser) {
   CHAT_STATE.activeTopicId = topicId;
   CHAT_STATE.topicChooser = chooser;
 
-  // The other party's topic goes to 【我也想聊聊】
-  const allTopicKeys = Object.keys(QUIZ_DATA.chatTopics).filter((k) => k !== topicId && k !== "free");
-  const fallbackAlsoTopic = allTopicKeys[Math.floor(Math.random() * allTopicKeys.length)];
-  CHAT_STATE.alsoWantTopicId = fallbackAlsoTopic;
-
   const topicData = QUIZ_DATA.chatTopics[topicId] || QUIZ_DATA.chatTopics["love"];
-  const alsoTopicData = QUIZ_DATA.chatTopics[fallbackAlsoTopic] || QUIZ_DATA.chatTopics["relations"];
-
   DOM.activeTopicDisplay.textContent = `${topicData.icon} ${topicData.name}`;
-  DOM.alsoWantTopicBadge.textContent = `${alsoTopicData.icon} ${alsoTopicData.name}`;
 
   if (chooser === "me") {
-    DOM.activeTopicChooserRole.textContent = "（由你決定主題並提問）";
+    DOM.activeTopicChooserRole.textContent = "（由你提問）";
+    CHAT_STATE.isPromptsOpen = true;
     DOM.chatPromptsTray.style.display = "block";
+    DOM.promptsToggleArrow.textContent = "▲";
     renderPromptsList(topicData);
   } else {
-    DOM.activeTopicChooserRole.textContent = `（由對方【${CHAT_STATE.partner.name}】提問中）`;
+    const pName = CHAT_STATE.partner ? CHAT_STATE.partner.nickname : "對方";
+    DOM.activeTopicChooserRole.textContent = `（由 ${pName} 提問中）`;
+    CHAT_STATE.isPromptsOpen = false;
     DOM.chatPromptsTray.style.display = "none";
-  }
-
-  DOM.topicSelectionModal.style.display = "none";
-  appendSystemNotice(`✦ 本次討論主題確定為：【${topicData.name}】（由率先選擇者提問） ✦`);
-
-  // If partner chose, simulate their prompt after 1.5s
-  if (chooser === "partner") {
-    simulatePartnerAsk(topicData);
+    DOM.promptsToggleArrow.textContent = "▼";
+    DOM.promptsOptionsContainer.innerHTML = "";
   }
 }
 
@@ -1073,24 +1848,22 @@ function renderPromptsList(topicData) {
     btn.className = "prompt-card-btn";
     btn.innerHTML = `
       <span style="color: var(--gold-primary); font-weight: 700;">Q${idx + 1}.</span>
-      <span>${qText}</span>
+      <span>${escapeHTML(qText)}</span>
     `;
     btn.addEventListener("click", () => {
+      if (!CHAT_STATE.partner) return;
       sfx.playGlassClink();
-      appendMessage(qText, "mine", "你");
+      const myName = APP_STATE.nickname || "你";
+      appendMessage(qText, "mine", myName);
       DOM.chatPromptsTray.style.display = "none";
+      CHAT_STATE.isPromptsOpen = false;
+      DOM.promptsToggleArrow.textContent = "▼";
 
-      // Broadcast if real peer
-      if (CHAT_STATE.broadcastChannel && CHAT_STATE.partner && CHAT_STATE.partner.isRealPeer) {
-        CHAT_STATE.broadcastChannel.postMessage({
-          type: "CHAT_MESSAGE",
-          fromId: CHAT_STATE.myUserId,
-          text: qText
-        });
-      } else {
-        // Simulate partner thoughtful reply
-        simulatePartnerAnswer(topicData, qText);
-      }
+      sendRoomEvent({
+        type: "CHAT_MESSAGE",
+        authorName: myName,
+        text: qText
+      });
     });
     DOM.promptsOptionsContainer.appendChild(btn);
   });
@@ -1105,74 +1878,35 @@ function renderPromptsList(topicData) {
   freeBtn.addEventListener("click", () => {
     sfx.playGlassClink();
     DOM.chatPromptsTray.style.display = "none";
+    CHAT_STATE.isPromptsOpen = false;
+    DOM.promptsToggleArrow.textContent = "▼";
     DOM.chatInputText.focus();
     appendSystemNotice("✦ 已切換為自由輸入模式，請於下方輸入框打字交流 ✦");
   });
   DOM.promptsOptionsContainer.appendChild(freeBtn);
 }
 
-// Simulate partner answers based on cocktail personality
-function simulatePartnerAnswer(topicData, questionText) {
-  setTimeout(() => {
-    const partner = CHAT_STATE.partner;
-    if (!partner) return;
-
-    let reply = "";
-    const drinkCode = partner.cocktail.code;
-
-    // Thoughtful, distinct answers matching each cocktail's persona
-    if (topicData.id === "love") {
-      if (drinkCode === "A") reply = "我覺得自由自在的相處最吸引我！如果喜歡一個人，我會很自然地讓對方知道，不想拐彎抹角～";
-      else if (drinkCode === "B") reply = "我比較相信一見鍾情帶來的浪漫火花！喜歡對方時會悄悄觀察，希望對方也能感受到這份心意。";
-      else if (drinkCode === "C") reply = "我更相信日久生情。兩個人做事有默契、彼此信任可靠，關係才能長久穩定。";
-      else if (drinkCode === "D") reply = "我很重視相處時的舒適感。我通常會先細心觀察對方的反應，確認對方不反感才慢慢拉近距離。";
-      else if (drinkCode === "E") reply = "我喜歡有反差魅力、思想不受框架限制的人！如果遇到心動的，我會直接出擊創造驚喜。";
-      else reply = "我重視真實與坦率，絕不喜歡猜測或虛偽的客套。喜歡就坦蕩說清楚，彼此尊重。";
-    } else if (topicData.id === "relations") {
-      if (drinkCode === "A") reply = "我隨時都能跟新朋友聊開，但最珍惜能讓我做自己、完全沒有束縛的朋友。";
-      else if (drinkCode === "B") reply = "我偏好有幾個能深聊、分享心事的摯友，重視彼此之間溫暖的情感連結。";
-      else if (drinkCode === "C") reply = "我比較看重原則與邊界感。朋友做錯事我會理智溝通，有話說清楚才是健康的友情。";
-      else if (drinkCode === "D") reply = "我很在乎大家的感受，通常會扮演溫和協調的角色，希望能照顧到每個人的情緒。";
-      else reply = "我不喜歡一成不變的小圈圈，喜歡認識不同領域、有獨特思維的朋友！";
-    } else if (topicData.id === "movie") {
-      reply = "看電影時我最在乎角色的情感刻畫與反差轉折！這就像調酒一樣，層次越豐富越令人回味。你呢？";
-    } else if (topicData.id === "interests") {
-      reply = "平常閒暇時我喜歡探索不同的生活風格與手作！只要能帶來新鮮感的事物，我都很有興趣試試看。";
-    } else if (topicData.id === "lifestyle") {
-      reply = "我平時壓力大時最喜歡來一杯調酒放空，聽聽爵士音樂讓大腦完全沉澱～";
-    } else {
-      reply = "這真的是個很棒的角度！跟你聊這些讓我對這件事有了不一樣的看法呢。";
-    }
-
-    appendMessage(reply, "theirs", partner.name);
-    sfx.playGlassClink();
-  }, 1600);
-}
-
-// Simulate partner asking when partner is chooser
-function simulatePartnerAsk(topicData) {
-  setTimeout(() => {
-    if (!CHAT_STATE.partner) return;
-    const questions = topicData.questions;
-    if (questions && questions.length > 0) {
-      const q = questions[Math.floor(Math.random() * questions.length)];
-      appendMessage(`✦ [話題提問]：${q}`, "theirs", CHAT_STATE.partner.name);
-      sfx.playGlassClink();
-    }
-  }, 1200);
-}
-
-// Swap active topic with 【我也想聊聊】 topic (Requirement)
+// Swap active topic with 【我也想聊聊】 topic
 function swapActiveTopic() {
+  if (!CHAT_STATE.partner) return;
+  if (!CHAT_STATE.alsoWantTopicId) {
+    showToast("⏳ 請先等夥伴選擇【我也想聊聊】主題後再換題喔！");
+    return;
+  }
   sfx.playGlassClink();
+  performLocalTopicSwap(true);
+}
+
+function performLocalTopicSwap(shouldBroadcast) {
   const oldActive = CHAT_STATE.activeTopicId;
   const newActive = CHAT_STATE.alsoWantTopicId;
+  const oldChooser = CHAT_STATE.topicChooser;
+  const newChooser = CHAT_STATE.alsoTopicOwner || (oldChooser === "me" ? "partner" : "me");
 
   CHAT_STATE.activeTopicId = newActive;
   CHAT_STATE.alsoWantTopicId = oldActive;
-
-  // Role swaps
-  CHAT_STATE.topicChooser = CHAT_STATE.topicChooser === "me" ? "partner" : "me";
+  CHAT_STATE.topicChooser = newChooser;
+  CHAT_STATE.alsoTopicOwner = oldChooser;
 
   const topicData = QUIZ_DATA.chatTopics[newActive] || QUIZ_DATA.chatTopics["love"];
   const alsoData = QUIZ_DATA.chatTopics[oldActive] || QUIZ_DATA.chatTopics["relations"];
@@ -1182,40 +1916,45 @@ function swapActiveTopic() {
 
   if (CHAT_STATE.topicChooser === "me") {
     DOM.activeTopicChooserRole.textContent = "（更換主題，由你提問）";
+    CHAT_STATE.isPromptsOpen = true;
     DOM.chatPromptsTray.style.display = "block";
+    DOM.promptsToggleArrow.textContent = "▲";
     renderPromptsList(topicData);
   } else {
-    DOM.activeTopicChooserRole.textContent = `（更換主題，由對方提問）`;
+    const pName = CHAT_STATE.partner ? CHAT_STATE.partner.nickname : "對方";
+    DOM.activeTopicChooserRole.textContent = `（更換主題，由 ${pName} 提問）`;
+    CHAT_STATE.isPromptsOpen = false;
     DOM.chatPromptsTray.style.display = "none";
-    simulatePartnerAsk(topicData);
+    DOM.promptsToggleArrow.textContent = "▼";
+    DOM.promptsOptionsContainer.innerHTML = "";
   }
 
-  appendSystemNotice(`🔄 話題已更換為【${topicData.name}】，由換題方進行提問！`);
+  appendSystemNotice(`🔄 話題已更換為【${topicData.name}】，由該主題選擇者進行提問！`);
 
-  // Broadcast if real peer
-  if (CHAT_STATE.broadcastChannel && CHAT_STATE.partner && CHAT_STATE.partner.isRealPeer) {
-    CHAT_STATE.broadcastChannel.postMessage({
-      type: "TOPIC_SWITCH_REQUEST",
-      fromId: CHAT_STATE.myUserId
+  if (shouldBroadcast) {
+    sendRoomEvent({
+      type: "TOPIC_SWITCH_REQUEST"
     });
   }
 }
 
-// Append message bubble
+// Append message bubble (XSS-safe)
 function appendMessage(text, sender, authorName) {
   const row = document.createElement("div");
   row.className = `chat-msg-row ${sender}`;
 
   const timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
-  row.innerHTML = `
-    <div class="chat-msg-bubble">${text}</div>
-    <div class="chat-msg-meta">
-      <span>${authorName}</span>
-      <span>•</span>
-      <span>${timeStr}</span>
-    </div>
-  `;
+  const bubble = document.createElement("div");
+  bubble.className = "chat-msg-bubble";
+  bubble.textContent = text;
+
+  const meta = document.createElement("div");
+  meta.className = "chat-msg-meta";
+  meta.innerHTML = `<span>${escapeHTML(authorName)}</span><span>•</span><span>${escapeHTML(timeStr)}</span>`;
+
+  row.appendChild(bubble);
+  row.appendChild(meta);
 
   DOM.chatMessagesBox.appendChild(row);
   DOM.chatMessagesBox.scrollTop = DOM.chatMessagesBox.scrollHeight;
@@ -1225,69 +1964,86 @@ function appendMessage(text, sender, authorName) {
 function appendSystemNotice(text) {
   const row = document.createElement("div");
   row.className = "system-notice-row";
-  row.innerHTML = `<span class="system-notice-bubble">${text}</span>`;
+  const span = document.createElement("span");
+  span.className = "system-notice-bubble";
+  span.textContent = text;
+  row.appendChild(span);
   DOM.chatMessagesBox.appendChild(row);
   DOM.chatMessagesBox.scrollTop = DOM.chatMessagesBox.scrollHeight;
 }
 
-// Send chat message
+// Send real chat message (NO simulated/bot replies)
 function handleSendMessage() {
+  if (!CHAT_STATE.partner || !CHAT_STATE.roomId) return;
   const text = DOM.chatInputText.value.trim();
   if (!text) return;
 
+  const myName = APP_STATE.nickname || "你";
   sfx.playGlassClink();
-  appendMessage(text, "mine", "你");
+  appendMessage(text, "mine", myName);
   DOM.chatInputText.value = "";
 
-  if (CHAT_STATE.broadcastChannel && CHAT_STATE.partner && CHAT_STATE.partner.isRealPeer) {
-    CHAT_STATE.broadcastChannel.postMessage({
-      type: "CHAT_MESSAGE",
-      fromId: CHAT_STATE.myUserId,
-      text: text
-    });
-  } else {
-    // Generate intelligent simulated response from partner
-    setTimeout(() => {
-      if (!CHAT_STATE.partner) return;
-      const responses = [
-        "哈哈真的！我也很有同感～",
-        "這點真的很像你的調酒特質呢，很有個人風格！",
-        "原來如此！我之前都沒這樣想過，滿有啟發的。",
-        "和你聊天感覺很放鬆，很有默契～",
-        "沒錯，在生活裡能遇到聊得來的人真的很難得。"
-      ];
-      const res = responses[Math.floor(Math.random() * responses.length)];
-      appendMessage(res, "theirs", CHAT_STATE.partner.name);
-      sfx.playGlassClink();
-    }, 1200);
-  }
+  sendRoomEvent({
+    type: "CHAT_MESSAGE",
+    authorName: myName,
+    text
+  });
 }
 
-// Partner Exit & Auto Re-matching (Requirement)
-function handlePartnerExit() {
-  DOM.chatStatusBanner.style.display = "flex";
-  DOM.chatStatusBannerText.textContent = "對方已退出，正在為您重新配對適合相處的人...";
-  appendSystemNotice("⚠️ 對方已退出對話室");
+// Partner Exit & Auto Re-matching with real players
+function handlePartnerExit(reasonText = "對方已退出對話室") {
+  if (!CHAT_STATE.partner) return;
 
-  clearTimeout(CHAT_STATE.simulatedTimer);
-  CHAT_STATE.simulatedTimer = setTimeout(() => {
+  const leftName = CHAT_STATE.partner.nickname || "對方";
+  unsubscribeCurrentRoom();
+  CHAT_STATE.partner = null;
+  CHAT_STATE.roomId = null;
+
+  DOM.chatInputText.disabled = true;
+  DOM.btnSendChat.disabled = true;
+  DOM.btnSwitchTopic.disabled = true;
+  DOM.topicSelectionModal.style.display = "none";
+  DOM.chatPromptsTray.style.display = "none";
+  DOM.chatPartnerStatusDot.className = "status-dot offline";
+  DOM.chatPartnerStatusText.textContent = "對方已離開";
+
+  DOM.chatStatusBanner.style.display = "flex";
+  DOM.chatStatusBannerText.textContent = `${leftName} 已退出，正在重新搜尋其他在線的契合玩家...`;
+  appendSystemNotice(`⚠️ ${leftName} ${reasonText}`);
+
+  APP_STATE.phase = "waiting";
+  publishPresenceNow();
+
+  clearTimeout(CHAT_STATE.matchSearchTimer);
+  CHAT_STATE.matchSearchTimer = setTimeout(() => {
     DOM.chatStatusBanner.style.display = "none";
-    executeMatching();
-  }, 2500);
+    showSearchingOverlay();
+    CHAT_STATE.matchSearchTimer = setTimeout(() => {
+      evaluateWaitingMatch();
+    }, 1000);
+  }, 2200);
 }
 
 // Exit Chat Room & Return to Quiz Results
 function leaveChatRoom() {
   sfx.playGlassClink();
-  if (CHAT_STATE.broadcastChannel && CHAT_STATE.partner && CHAT_STATE.partner.isRealPeer) {
-    CHAT_STATE.broadcastChannel.postMessage({
-      type: "PARTNER_EXIT",
-      fromId: CHAT_STATE.myUserId
-    });
+  clearTimeout(CHAT_STATE.matchSearchTimer);
+  if (CHAT_STATE.pendingOffer) {
+    clearTimeout(CHAT_STATE.pendingOffer.timer);
+    CHAT_STATE.pendingOffer = null;
   }
 
+  if (CHAT_STATE.roomId && CHAT_STATE.partner) {
+    sendRoomEvent({
+      type: "PARTNER_EXIT"
+    });
+  }
+  unsubscribeCurrentRoom();
+
   CHAT_STATE.partner = null;
-  clearTimeout(CHAT_STATE.simulatedTimer);
+  CHAT_STATE.roomId = null;
+  APP_STATE.phase = "results";
+  publishPresenceNow();
 
   // Return to results view layer 3
   switchResultLayer(3);
@@ -1312,7 +2068,8 @@ function openShareModal() {
   if (!p) return;
 
   const mobileUrl = getActiveMobileURL();
-  const shareText = `🍸 【微醺靈魂調酒測驗】測驗結果出爐！
+  const nickTitle = APP_STATE.nickname ? `${APP_STATE.nickname} 的` : "";
+  const shareText = `🍸 【微醺靈魂調酒測驗】${nickTitle}測驗結果出爐！
 我的靈魂調酒是：${p.name}（${p.archetype}）
 代表金句：「${p.quote}」
 視覺印象：${p.visualImpression}
@@ -1363,7 +2120,17 @@ function copyHomepageLink() {
 // Event Listeners Initialization
 // ========================================================
 function initEvents() {
-  DOM.btnStart.addEventListener("click", startQuiz);
+  DOM.btnStart.addEventListener("click", () => startQuiz(false));
+  if (DOM.inputPlayerNickname) {
+    try {
+      const savedNick = sessionStorage.getItem("bar_aura_nickname");
+      if (savedNick) DOM.inputPlayerNickname.value = savedNick;
+    } catch (e) {}
+    DOM.inputPlayerNickname.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") startQuiz(false);
+    });
+  }
+
   DOM.btnPrev.addEventListener("click", handlePreviousQuestion);
   DOM.btnCopyHomeLink.addEventListener("click", copyHomepageLink);
 
@@ -1415,27 +2182,32 @@ function initEvents() {
   DOM.btnGoToMatches.addEventListener("click", () => switchResultLayer(3));
   DOM.btnBackToResults.addEventListener("click", () => switchResultLayer(1));
   DOM.btnBackToFlaws.addEventListener("click", () => switchResultLayer(2));
-  DOM.btnRetake.addEventListener("click", () => startQuiz());
+  DOM.btnRetake.addEventListener("click", () => startQuiz(true));
   DOM.btnDownloadCard.addEventListener("click", generateDownloadableCard);
 
-  // Chatroom entry button (Layer 3 bottom)
+  // Chatroom entry & retry/cancel buttons
   DOM.btnStartPartnerChat.addEventListener("click", startPartnerChat);
+  if (DOM.btnRetryMatch) {
+    DOM.btnRetryMatch.addEventListener("click", () => {
+      sfx.playGlassClink();
+      CHAT_STATE.recentlyRejected.clear();
+      showSearchingOverlay();
+      publishPresenceNow();
+      clearTimeout(CHAT_STATE.matchSearchTimer);
+      CHAT_STATE.matchSearchTimer = setTimeout(() => {
+        evaluateWaitingMatch();
+      }, 1200);
+    });
+  }
+  if (DOM.btnCancelMatch) {
+    DOM.btnCancelMatch.addEventListener("click", leaveChatRoom);
+  }
 
   // Topic Buttons click
   document.querySelectorAll(".topic-select-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      sfx.playGlassClink();
       const topicId = btn.getAttribute("data-topic");
-      applyTopicDecision(topicId, "me");
-
-      // Broadcast topic selection
-      if (CHAT_STATE.broadcastChannel && CHAT_STATE.partner && CHAT_STATE.partner.isRealPeer) {
-        CHAT_STATE.broadcastChannel.postMessage({
-          type: "TOPIC_SELECTED",
-          fromId: CHAT_STATE.myUserId,
-          topicId: topicId
-        });
-      }
+      handleMyTopicClick(topicId);
     });
   });
 
@@ -1473,22 +2245,16 @@ function initEvents() {
     }
   });
 
-  // Notify peer if tab is closed
-  window.addEventListener("beforeunload", () => {
-    if (CHAT_STATE.broadcastChannel && CHAT_STATE.partner && CHAT_STATE.partner.isRealPeer) {
-      CHAT_STATE.broadcastChannel.postMessage({
-        type: "PARTNER_EXIT",
-        fromId: CHAT_STATE.myUserId
-      });
-    }
-  });
+  // Notify peer & clear presence if tab is closed
+  window.addEventListener("beforeunload", clearPresenceOnExit);
+  window.addEventListener("pagehide", clearPresenceOnExit);
 }
 
 // Run on page load
 document.addEventListener("DOMContentLoaded", () => {
   new EffervescenceCanvas("bg-bubbles-canvas");
   renderHomepageQR("homepage-qr-canvas");
-  initBroadcastChannel();
+  initRealtimeEngine();
   initEvents();
-  console.log("BAR AURA Night Lounge Edition initialized successfully!");
+  console.log("BAR AURA Real-Player Lounge initialized!");
 });

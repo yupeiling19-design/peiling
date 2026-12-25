@@ -89,7 +89,28 @@
           <div class="pill-item"><span class="pill-icon">❤️</span> 靈魂共飲配對指南</div>
         </div>
 
-        <div style="margin: 32px 0 20px;">
+        <!-- Live Real-Player Online Indicator -->
+        <div id="lounge-online-pill" class="lounge-online-pill">
+          <span class="lounge-dot connecting"></span>
+          <span id="lounge-online-text">正在連線吧檯即時大廳...</span>
+        </div>
+
+        <!-- Player Nickname Entry -->
+        <div class="nickname-entry-box">
+          <label for="input-player-nickname" class="nickname-label">
+            ✦ 請填寫你的微醺暱稱（配對聊天時將顯示此暱稱） ✦
+          </label>
+          <input
+            id="input-player-nickname"
+            class="nickname-input"
+            type="text"
+            maxlength="16"
+            placeholder="請輸入你的暱稱（例如：小艾、夜行者）"
+            autocomplete="off"
+          />
+        </div>
+
+        <div style="margin: 22px 0 20px;">
           <button id="btn-start-quiz" class="btn-primary glow-gold" type="button">
             <span class="btn-text">開始調製你的靈魂之飲</span>
             <span class="btn-arrow">➔</span>
@@ -542,11 +563,19 @@
 
         <!-- Matching Search Overlay -->
         <div id="chat-matching-overlay" class="chat-matching-overlay">
-          <div class="matching-glass-anim">🍸</div>
-          <h3 class="matching-title">正在吧檯尋找同時在線的契合夥伴...</h3>
-          <p class="matching-sub">尋找測驗結果最適合與你相處的微醺靈魂</p>
-          <div class="matching-dots-pulse">
+          <div id="matching-glass-anim" class="matching-glass-anim">🍸</div>
+          <h3 id="matching-title" class="matching-title">正在吧檯尋找同時在線的真實夥伴...</h3>
+          <p id="matching-sub" class="matching-sub">尋找測驗結果最適合與你相處的微醺靈魂</p>
+          <div id="matching-dots-pulse" class="matching-dots-pulse">
             <span>●</span><span>●</span><span>●</span>
+          </div>
+          <div id="matching-actions-row" class="matching-actions-row" style="display: none;">
+            <button id="btn-retry-match" class="btn-secondary" type="button">
+              <span>🔄 重新搜尋在線玩家</span>
+            </button>
+            <button id="btn-cancel-match" class="btn-secondary" type="button">
+              <span>← 返回測驗結果</span>
+            </button>
           </div>
         </div>
 
@@ -554,8 +583,8 @@
         <div id="topic-selection-modal" class="topic-selection-modal" style="display: none;">
           <div class="topic-modal-inner">
             <div class="topic-modal-badge">✦ BAR AURA LOUNGE ✦</div>
-            <h3 class="topic-modal-heading">你今天想討論的主題</h3>
-            <p class="topic-modal-subheading">率先按下選項的一方將決定本次主題，另一方的主題將保留於右上角【我也想聊聊】</p>
+            <h3 id="topic-modal-heading" class="topic-modal-heading">你今天想討論的主題</h3>
+            <p id="topic-modal-subheading" class="topic-modal-subheading">率先按下選項的一方將決定本次主題，另一方的主題將保留於右上角【我也想聊聊】</p>
             
             <div class="topic-buttons-grid">
               <button class="topic-select-btn" data-topic="love" type="button">
@@ -668,6 +697,7 @@
 
   <!-- Scripts -->
   <script src="qrcode.min.js"></script>
+  <script src="mqtt.min.js"></script>
   <script src="data.js"></script>
   <script src="app.js"></script>
 </body>
