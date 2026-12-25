@@ -1936,9 +1936,24 @@ body {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 0.72rem;
+  font-size: 12px;
+  line-height: 1.5;
   color: #94a3b8;
   margin-top: 2px;
+}
+
+.partner-status-text,
+.matching-sub,
+.chat-status-banner,
+.chat-status-banner span:not(.banner-icon) {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.partner-status-text,
+.matching-sub,
+.chat-status-banner span:not(.banner-icon) {
+  overflow-wrap: anywhere;
 }
 
 .status-dot {
@@ -2050,9 +2065,7 @@ body {
 
 .matching-sub {
   color: var(--gold-light);
-  font-size: 0.82rem;
-  line-height: 1.55;
-  max-width: 460px;
+  max-width: 100%;
   margin-bottom: 16px;
 }
 
@@ -2081,8 +2094,13 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 0.78rem;
   animation: fadeIn 0.3s ease;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.btn-cancel-rematch {
+  margin-top: 4px;
 }
 
 .banner-spinner {
@@ -2611,6 +2629,15 @@ body {
   .corner-decor {
     width: 14px;
     height: 14px;
+  }
+
+  .partner-status-row,
+  .partner-status-text,
+  .matching-sub,
+  .chat-status-banner,
+  .chat-status-banner span:not(.banner-icon) {
+    font-size: 11px;
+    line-height: 1.5;
   }
 }
 
