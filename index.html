@@ -496,7 +496,39 @@
             <span class="chat-btn-text">和你的夥伴對話</span>
             <span class="chat-btn-arrow">➔</span>
           </button>
-          <p class="match-chat-hint">✦ 尋找同時正在線上的契合夥伴，開啟專屬微醺對話室 ✦</p>
+          <div id="count-compatible-online" class="mode-online-badge offline">目前無人在線（0 人）</div>
+          <p class="match-chat-hint">✦ 尋找同時在測驗結果頁或吧檯等待的契合夥伴，開啟專屬微醺對話室 ✦</p>
+
+          <!-- Additional Matchmaking Modes: Challenging & Other Types -->
+          <div class="extra-match-modes-grid">
+            <div class="extra-mode-card challenging-mode">
+              <div class="extra-mode-header">
+                <span class="extra-mode-title">⚡ 不相符類型對話</span>
+                <span id="count-challenging-online" class="mode-online-badge offline">目前無人在線（0 人）</span>
+              </div>
+              <p id="challenging-mode-desc" class="extra-mode-desc">
+                與測試結果顯示容易摩擦的不相符類型直接交流，體驗不同視角的對話火花
+              </p>
+              <button id="btn-start-challenging-chat" class="btn-extra-mode challenging" type="button">
+                <span>⚡ 與不相符類型對話</span>
+                <span>➔</span>
+              </button>
+            </div>
+
+            <div class="extra-mode-card other-mode">
+              <div class="extra-mode-header">
+                <span class="extra-mode-title">🎲 其他類型</span>
+                <span id="count-other-online" class="mode-online-badge offline">目前無人在線（0 人）</span>
+              </div>
+              <p class="extra-mode-desc">
+                探索其餘調酒靈魂（包含同類型與其他中立類型），按下即可與在線的隨機類型對話
+              </p>
+              <button id="btn-start-other-chat" class="btn-extra-mode other" type="button">
+                <span>🎲 和隨機類型對話</span>
+                <span>➔</span>
+              </button>
+            </div>
+          </div>
         </div>
 
         <!-- Final Actions -->
@@ -680,6 +712,29 @@
         <div style="display: flex; justify-content: flex-end; gap: 10px;">
           <button id="btn-copy-share-text" class="btn-primary" type="button">
             <span>📋 一鍵複製文字</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Incoming Match Invitation Modal (When user is on Results page) -->
+    <div id="invite-modal-overlay" class="modal-overlay">
+      <div class="modal-box ornate-frame invite-modal-box">
+        <div class="corner-decor top-left"></div>
+        <div class="corner-decor top-right"></div>
+        <div class="corner-decor bottom-left"></div>
+        <div class="corner-decor bottom-right"></div>
+
+        <h3 class="modal-title">✦ 吧檯即時對話邀請 ✦</h3>
+        <p id="invite-modal-desc" class="modal-desc" style="color: #f8fafc; font-size: 1rem; line-height: 1.7;">
+          有在線玩家邀請你進入微醺對話室！
+        </p>
+        <div style="display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; margin-top: 18px;">
+          <button id="btn-accept-invite" class="btn-primary" type="button">
+            <span>🥂 立即進入對話</span>
+          </button>
+          <button id="btn-decline-invite" class="btn-secondary" type="button">
+            <span>暫時婉拒</span>
           </button>
         </div>
       </div>

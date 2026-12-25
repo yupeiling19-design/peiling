@@ -202,14 +202,14 @@ const DEFAULT_MOBILE_URL = "https://yupeiling19-design.github.io/peiling/";
 
 function getActiveMobileURL() {
   const custom = localStorage.getItem("bar_aura_custom_url");
-  if (custom && custom.trim().length > 0) {
+  if (custom && custom.trim().length > 0 && !custom.includes("yinchen.tw")) {
     return custom.trim();
   }
   // If hosted on a real public web host (not local file and not localhost)
   if (window.location.protocol.startsWith("http") &&
       !window.location.hostname.includes("localhost") &&
       !window.location.hostname.includes("127.0.0.1")) {
-    return window.location.href;
+    return window.location.href.split("#")[0];
   }
   return DEFAULT_MOBILE_URL;
 }
@@ -338,6 +338,18 @@ const DOM = {
   btnDownloadCard: document.getElementById("btn-download-card"),
   btnShareModal: document.getElementById("btn-share-modal"),
   btnStartPartnerChat: document.getElementById("btn-start-partner-chat"),
+  btnStartChallengingChat: document.getElementById("btn-start-challenging-chat"),
+  btnStartOtherChat: document.getElementById("btn-start-other-chat"),
+  countCompatibleOnline: document.getElementById("count-compatible-online"),
+  countChallengingOnline: document.getElementById("count-challenging-online"),
+  countOtherOnline: document.getElementById("count-other-online"),
+  challengingModeDesc: document.getElementById("challenging-mode-desc"),
+
+  // Invite Modal
+  inviteModalOverlay: document.getElementById("invite-modal-overlay"),
+  inviteModalDesc: document.getElementById("invite-modal-desc"),
+  btnAcceptInvite: document.getElementById("btn-accept-invite"),
+  btnDeclineInvite: document.getElementById("btn-decline-invite"),
 
   // Chatroom Elements
   chatPartnerName: document.getElementById("chat-partner-name"),
@@ -766,6 +778,11 @@ function displayResults(primaryCode, secondaryCode) {
     </div>
   `;
 
+  if (DOM.challengingModeDesc) {
+    DOM.challengingModeDesc.textContent = `不相符對象：${c.name}｜${c.archetype}（與目前在線的不相符類型玩家開啟磨合對話）`;
+  }
+  updateLayer3OnlineCounts();
+
   switchResultLayer(1);
   showView(DOM.viewResults);
 }
@@ -988,13 +1005,22 @@ const CHAT_STATE = {
   brokerIndex: 0,
   broadcastChannel: null,
 
-  onlinePeers: new Map(), // userId -> { userId, nickname, phase, cocktailCode, compatibleCodes, roomId, ts }
+  onlinePeers: new Map(), // userId -> { ..., _receivedAt }
   seenMsgIds: new Set(),
   recentlyRejected: new Map(), // userId -> expiryTs
+  presenceSeq: 0,
 
+  matchMode: "compatible", // "compatible" | "challenging" | "other"
   partner: null, // { id, nickname, cocktail }
   roomId: null,
-  pendingOffer: null, // { offerId, targetId, roomId, timer }
+  roomJoinedAt: 0,
+  lastPartnerActivityAt: 0,
+  roomPingTimer: null,
+  partnerExitGraceTimer: null,
+  pendingExitReason: null,
+
+  pendingOffer: null, // { offerId, targetId, roomId, matchMode, timer }
+  incomingInvite: null, // { fromUser, offerId, roomId, matchMode }
 
   activeTopicId: null,
   alsoWantTopicId: null,
@@ -1021,13 +1047,16 @@ function markMsgSeen(msgId) {
 
 function buildPresencePayload() {
   const p = APP_STATE.primaryCocktail;
+  CHAT_STATE.presenceSeq += 1;
   return {
     userId: CHAT_STATE.myUserId,
     nickname: APP_STATE.nickname || "訪客",
     phase: APP_STATE.phase,
+    matchMode: APP_STATE.phase === "waiting" ? CHAT_STATE.matchMode : null,
     cocktailCode: p ? p.code : null,
     compatibleCodes: p ? p.compatibility.matches.map((m) => m.type) : [],
     roomId: CHAT_STATE.roomId || null,
+    seq: CHAT_STATE.presenceSeq,
     ts: Date.now()
   };
 }
@@ -1174,19 +1203,31 @@ function initRealtimeEngine() {
     const now = Date.now();
     let changed = false;
     CHAT_STATE.onlinePeers.forEach((peer, uid) => {
-      if (now - peer.ts > 28000) {
+      const lastSeen = peer._receivedAt || 0;
+      if (now - lastSeen > 35000) {
         CHAT_STATE.onlinePeers.delete(uid);
         changed = true;
         if (CHAT_STATE.partner && CHAT_STATE.partner.id === uid && APP_STATE.phase === "chatting") {
-          handlePartnerExit("對方連線逾時已離開");
+          scheduleOrTriggerPartnerExit("對方連線逾時已離開");
         }
       }
     });
+    if (
+      CHAT_STATE.partner &&
+      APP_STATE.phase === "chatting" &&
+      now - CHAT_STATE.lastPartnerActivityAt > 25000 &&
+      now - CHAT_STATE.roomJoinedAt >= 10000
+    ) {
+      scheduleOrTriggerPartnerExit("對方已斷線離開");
+    }
     CHAT_STATE.recentlyRejected.forEach((exp, uid) => {
       if (now > exp) CHAT_STATE.recentlyRejected.delete(uid);
     });
-    if (changed) updateLoungeOnlineUI();
-  }, 5000);
+    if (changed) {
+      updateLoungeOnlineUI();
+      updateLayer3OnlineCounts();
+    }
+  }, 4000);
 }
 
 function connectMqttWithFallback(brokerIdx) {
@@ -1286,29 +1327,46 @@ function connectMqttWithFallback(brokerIdx) {
 
 function handlePeerPresence(peer) {
   if (!peer || !peer.userId || peer.userId === CHAT_STATE.myUserId) return;
-  if (!peer.ts || Date.now() - peer.ts > 30000) return;
 
-  CHAT_STATE.onlinePeers.set(peer.userId, peer);
+  const prev = CHAT_STATE.onlinePeers.get(peer.userId);
+  const now = Date.now();
+  // Stamp local receive time (eliminates cross-device clock skew!)
+  const stampedPeer = Object.assign({}, peer, { _receivedAt: now });
+  CHAT_STATE.onlinePeers.set(peer.userId, stampedPeer);
+
   updateLoungeOnlineUI();
+  updateLayer3OnlineCounts();
 
-  // If partner was in our room and switched out of chatting (e.g., exited cleanly)
+  // Only treat presence as active room departure if partner explicitly transitioned to results/quiz
+  // AFTER having already been established in our room and without recent ROOM_PING
   if (
     CHAT_STATE.partner &&
     CHAT_STATE.partner.id === peer.userId &&
-    APP_STATE.phase === "chatting" &&
-    peer.phase !== "chatting" &&
-    peer.roomId !== CHAT_STATE.roomId
+    APP_STATE.phase === "chatting"
   ) {
-    handlePartnerExit("對方已退出對話室");
+    if (peer.phase === "chatting" && peer.roomId === CHAT_STATE.roomId) {
+      CHAT_STATE.lastPartnerActivityAt = now;
+      if (CHAT_STATE.pendingExitReason) {
+        CHAT_STATE.pendingExitReason = null;
+        clearTimeout(CHAT_STATE.partnerExitGraceTimer);
+      }
+    } else if (
+      prev &&
+      prev.phase === "chatting" &&
+      prev.roomId === CHAT_STATE.roomId &&
+      peer.phase !== "chatting" &&
+      now - CHAT_STATE.lastPartnerActivityAt > 5000
+    ) {
+      scheduleOrTriggerPartnerExit("對方已退出對話室");
+    }
     return;
   }
 
-  // If I am waiting for a real match, check immediately if this peer can match!
+  // If I am waiting for a real match, check immediately if this peer is on Results/Waiting and eligible!
   if (APP_STATE.phase === "waiting" && !CHAT_STATE.partner && !CHAT_STATE.pendingOffer) {
-    if (peer.phase === "waiting" && isCompatiblePeer(peer)) {
+    if ((peer.phase === "results" || peer.phase === "waiting") && isPeerEligibleForMode(stampedPeer, CHAT_STATE.matchMode)) {
       evaluateWaitingMatch();
     } else if (DOM.matchingActionsRow && DOM.matchingActionsRow.style.display === "flex") {
-      // Refresh waiting count subtext while showing "目前無人在線"
       showNoOnlineUsersState();
     }
   }
@@ -1318,9 +1376,10 @@ function handlePeerOffline(peerId) {
   if (!peerId || peerId === CHAT_STATE.myUserId) return;
   CHAT_STATE.onlinePeers.delete(peerId);
   updateLoungeOnlineUI();
+  updateLayer3OnlineCounts();
 
   if (CHAT_STATE.partner && CHAT_STATE.partner.id === peerId && APP_STATE.phase === "chatting") {
-    handlePartnerExit("對方已離線");
+    scheduleOrTriggerPartnerExit("對方已離線");
     return;
   }
 
@@ -1353,27 +1412,84 @@ function getActiveOtherPeers() {
   const now = Date.now();
   const list = [];
   CHAT_STATE.onlinePeers.forEach((peer) => {
-    if (peer.userId !== CHAT_STATE.myUserId && now - peer.ts <= 30000) {
+    if (peer.userId !== CHAT_STATE.myUserId && now - (peer._receivedAt || 0) <= 35000) {
       list.push(peer);
     }
   });
   return list;
 }
 
-function isCompatiblePeer(peer) {
-  const p = APP_STATE.primaryCocktail;
-  if (!p || !peer || !peer.cocktailCode) return false;
-  const myMatches = p.compatibility.matches.map((m) => m.type);
-  const peerMatches = Array.isArray(peer.compatibleCodes) ? peer.compatibleCodes : [];
-  return myMatches.includes(peer.cocktailCode) || peerMatches.includes(p.code);
+// Definition of "online & available for pairing":
+// Anyone currently on the Results page ("results") or waiting in the Lounge ("waiting")
+function getMatchablePeers() {
+  return getActiveOtherPeers().filter(
+    (peer) => (peer.phase === "results" || peer.phase === "waiting") && Boolean(peer.cocktailCode)
+  );
 }
 
-function isMutualCompatible(peer) {
+function categorizeMatchablePeers() {
+  const p = APP_STATE.primaryCocktail;
+  const buckets = { compatible: [], challenging: [], other: [] };
+  if (!p) return buckets;
+
+  const compatCodes = p.compatibility.matches.map((m) => m.type);
+  const challengingCode = p.compatibility.challenging.type;
+
+  getMatchablePeers().forEach((peer) => {
+    if (compatCodes.includes(peer.cocktailCode)) {
+      buckets.compatible.push(peer);
+    } else if (peer.cocktailCode === challengingCode) {
+      buckets.challenging.push(peer);
+    } else {
+      buckets.other.push(peer);
+    }
+  });
+
+  return buckets;
+}
+
+function updateLayer3OnlineCounts() {
+  if (!APP_STATE.primaryCocktail) return;
+  const buckets = categorizeMatchablePeers();
+
+  const applyBadge = (el, count, prefixLabel) => {
+    if (!el) return;
+    if (count > 0) {
+      el.className = "mode-online-badge online";
+      el.textContent = `🟢 ${prefixLabel}目前在線：${count} 人`;
+    } else {
+      el.className = "mode-online-badge offline";
+      el.textContent = "目前無人在線（0 人）";
+    }
+  };
+
+  applyBadge(DOM.countCompatibleOnline, buckets.compatible.length, "契合類型");
+  applyBadge(DOM.countChallengingOnline, buckets.challenging.length, "不相符類型");
+  applyBadge(DOM.countOtherOnline, buckets.other.length, "其他類型");
+}
+
+function isPeerEligibleForMode(peer, mode) {
   const p = APP_STATE.primaryCocktail;
   if (!p || !peer || !peer.cocktailCode) return false;
-  const myMatches = p.compatibility.matches.map((m) => m.type);
-  const peerMatches = Array.isArray(peer.compatibleCodes) ? peer.compatibleCodes : [];
-  return myMatches.includes(peer.cocktailCode) && peerMatches.includes(p.code);
+  const compatCodes = p.compatibility.matches.map((m) => m.type);
+  const challengingCode = p.compatibility.challenging.type;
+
+  if (mode === "compatible") {
+    return compatCodes.includes(peer.cocktailCode);
+  }
+  if (mode === "challenging") {
+    return peer.cocktailCode === challengingCode;
+  }
+  if (mode === "other") {
+    return !compatCodes.includes(peer.cocktailCode) && peer.cocktailCode !== challengingCode;
+  }
+  return false;
+}
+
+function getMatchModeLabel(mode) {
+  if (mode === "challenging") return "不相符類型磨合對話";
+  if (mode === "other") return "其他類型隨機對話";
+  return "契合夥伴對話";
 }
 
 function handleSignalPacket(packet) {
@@ -1384,52 +1500,56 @@ function handleSignalPacket(packet) {
     const fromUser = packet.fromUser;
     if (!fromUser || !fromUser.userId) return;
 
-    // Not currently waiting for a match -> tell caller we're busy
-    if (APP_STATE.phase !== "waiting" || CHAT_STATE.partner) {
+    // Must be on Results or Waiting to accept an invitation
+    if ((APP_STATE.phase !== "waiting" && APP_STATE.phase !== "results") || CHAT_STATE.partner) {
       sendSignalToPeer(fromUser.userId, { type: "MATCH_BUSY", offerId: packet.offerId });
       return;
     }
 
-    // Check compatibility
-    const tempPeer = {
-      userId: fromUser.userId,
-      cocktailCode: fromUser.cocktailCode,
-      compatibleCodes: fromUser.compatibleCodes || []
-    };
-    if (!isCompatiblePeer(tempPeer)) {
-      sendSignalToPeer(fromUser.userId, { type: "MATCH_BUSY", offerId: packet.offerId });
-      return;
-    }
-
-    // Simultaneous offer race resolution
-    if (CHAT_STATE.pendingOffer) {
+    // Simultaneous offer race resolution when both are actively searching
+    if (APP_STATE.phase === "waiting" && CHAT_STATE.pendingOffer) {
       if (CHAT_STATE.pendingOffer.targetId === fromUser.userId) {
         if (CHAT_STATE.myUserId < fromUser.userId) {
           // Wait for them to yield to my roomId
           return;
         }
-        // Yield to their roomId
         clearTimeout(CHAT_STATE.pendingOffer.timer);
         CHAT_STATE.pendingOffer = null;
       } else {
-        // Busy negotiating with someone else
         sendSignalToPeer(fromUser.userId, { type: "MATCH_BUSY", offerId: packet.offerId });
         return;
       }
     }
 
-    // Accept offer!
-    sendSignalToPeer(fromUser.userId, {
-      type: "MATCH_ACCEPT",
+    const offerMode = packet.matchMode || "compatible";
+
+    // If I am ALREADY waiting in the chatroom overlay:
+    // auto-accept if the caller matches my chosen mode (or if either side requested challenging/other cross-mode)
+    if (APP_STATE.phase === "waiting") {
+      const callerFitsMyMode = isPeerEligibleForMode(fromUser, CHAT_STATE.matchMode);
+      if (callerFitsMyMode || offerMode === CHAT_STATE.matchMode || CHAT_STATE.matchMode === "other") {
+        sendSignalToPeer(fromUser.userId, {
+          type: "MATCH_ACCEPT",
+          offerId: packet.offerId,
+          roomId: packet.roomId,
+          fromUser: {
+            userId: CHAT_STATE.myUserId,
+            nickname: APP_STATE.nickname || "訪客",
+            cocktailCode: APP_STATE.primaryCocktail.code
+          }
+        });
+        enterPairedRoom(fromUser, packet.roomId, offerMode);
+        return;
+      }
+    }
+
+    // If I am on the Results page ("results") (or in a different waiting mode), show instant invitation popup!
+    showIncomingInviteModal({
+      fromUser,
       offerId: packet.offerId,
       roomId: packet.roomId,
-      fromUser: {
-        userId: CHAT_STATE.myUserId,
-        nickname: APP_STATE.nickname || "訪客",
-        cocktailCode: APP_STATE.primaryCocktail.code
-      }
+      matchMode: offerMode
     });
-    enterPairedRoom(fromUser, packet.roomId);
   } else if (packet.type === "MATCH_ACCEPT") {
     if (
       APP_STATE.phase === "waiting" &&
@@ -1439,8 +1559,9 @@ function handleSignalPacket(packet) {
     ) {
       clearTimeout(CHAT_STATE.pendingOffer.timer);
       const roomId = CHAT_STATE.pendingOffer.roomId;
+      const mode = CHAT_STATE.pendingOffer.matchMode;
       CHAT_STATE.pendingOffer = null;
-      enterPairedRoom(packet.fromUser, roomId);
+      enterPairedRoom(packet.fromUser, roomId, mode);
     }
   } else if (packet.type === "MATCH_BUSY") {
     if (CHAT_STATE.pendingOffer && CHAT_STATE.pendingOffer.offerId === packet.offerId) {
@@ -1454,12 +1575,66 @@ function handleSignalPacket(packet) {
   }
 }
 
+function showIncomingInviteModal(invite) {
+  if (!DOM.inviteModalOverlay || !DOM.inviteModalDesc) return;
+  CHAT_STATE.incomingInvite = invite;
+  const drink = QUIZ_DATA.cocktails[invite.fromUser.cocktailCode] || QUIZ_DATA.cocktails["A"];
+  const modeLabel = getMatchModeLabel(invite.matchMode);
+  DOM.inviteModalDesc.textContent =
+    `在線玩家【${invite.fromUser.nickname || "微醺夥伴"}】（${drink.name}｜${drink.archetype}）發來了「${modeLabel}」邀請！是否立即前往吧檯聊天？`;
+  sfx.playGlassClink();
+  DOM.inviteModalOverlay.classList.add("active");
+}
+
+function acceptIncomingInvite() {
+  const invite = CHAT_STATE.incomingInvite;
+  if (!invite) return;
+  CHAT_STATE.incomingInvite = null;
+  if (DOM.inviteModalOverlay) DOM.inviteModalOverlay.classList.remove("active");
+
+  if (!APP_STATE.primaryCocktail) return;
+  showView(DOM.viewChatroom);
+
+  sendSignalToPeer(invite.fromUser.userId, {
+    type: "MATCH_ACCEPT",
+    offerId: invite.offerId,
+    roomId: invite.roomId,
+    fromUser: {
+      userId: CHAT_STATE.myUserId,
+      nickname: APP_STATE.nickname || "訪客",
+      cocktailCode: APP_STATE.primaryCocktail.code
+    }
+  });
+  enterPairedRoom(invite.fromUser, invite.roomId, invite.matchMode);
+}
+
+function declineIncomingInvite() {
+  const invite = CHAT_STATE.incomingInvite;
+  CHAT_STATE.incomingInvite = null;
+  if (DOM.inviteModalOverlay) DOM.inviteModalOverlay.classList.remove("active");
+  if (!invite) return;
+
+  sendSignalToPeer(invite.fromUser.userId, {
+    type: "MATCH_BUSY",
+    offerId: invite.offerId
+  });
+}
+
 function handleRoomPacket(packet) {
   if (!packet || packet.fromId === CHAT_STATE.myUserId) return;
   if (!CHAT_STATE.partner || packet.fromId !== CHAT_STATE.partner.id) return;
   if (markMsgSeen(packet.msgId)) return;
 
+  CHAT_STATE.lastPartnerActivityAt = Date.now();
+  if (packet.type !== "PARTNER_EXIT" && CHAT_STATE.pendingExitReason) {
+    CHAT_STATE.pendingExitReason = null;
+    clearTimeout(CHAT_STATE.partnerExitGraceTimer);
+  }
+
   switch (packet.type) {
+    case "ROOM_PING":
+      break;
+
     case "TOPIC_SELECTED":
       handlePartnerSelectedMainTopic(packet.topicId, packet.fromId, packet.ts);
       break;
@@ -1478,18 +1653,19 @@ function handleRoomPacket(packet) {
       break;
 
     case "PARTNER_EXIT":
-      handlePartnerExit("對方已退出對話室");
+      scheduleOrTriggerPartnerExit("對方已退出對話室");
       break;
   }
 }
 
 // Start partner chatroom flow (real players only)
-function startPartnerChat() {
+function startPartnerChat(mode = "compatible") {
   sfx.playGlassClink();
   showView(DOM.viewChatroom);
 
-  // Clean previous state
   clearTimeout(CHAT_STATE.matchSearchTimer);
+  clearInterval(CHAT_STATE.roomPingTimer);
+  clearTimeout(CHAT_STATE.partnerExitGraceTimer);
   if (CHAT_STATE.pendingOffer) {
     clearTimeout(CHAT_STATE.pendingOffer.timer);
     CHAT_STATE.pendingOffer = null;
@@ -1509,47 +1685,65 @@ function startPartnerChat() {
   DOM.activeTopicChooserRole.textContent = "";
 
   DOM.chatPartnerName.textContent = "尋找夥伴中...";
-  DOM.chatPartnerCocktail.textContent = "等待真人配對";
+  DOM.chatPartnerCocktail.textContent = getMatchModeLabel(mode);
   DOM.chatPartnerStatusDot.className = "status-dot connecting";
   DOM.chatPartnerStatusText.textContent = "連線吧檯中";
 
+  CHAT_STATE.matchMode = mode;
   CHAT_STATE.partner = null;
   CHAT_STATE.roomId = null;
+  CHAT_STATE.pendingExitReason = null;
   APP_STATE.phase = "waiting";
   publishPresenceNow();
 
   showSearchingOverlay();
 
-  // Wait briefly so retained MQTT / BroadcastChannel presence syncs cleanly
   CHAT_STATE.matchSearchTimer = setTimeout(() => {
     evaluateWaitingMatch();
-  }, 1500);
+  }, 1200);
 }
 
 function showSearchingOverlay() {
+  const modeLabel = getMatchModeLabel(CHAT_STATE.matchMode);
   DOM.chatMatchingOverlay.style.display = "flex";
   if (DOM.matchingGlassAnim) DOM.matchingGlassAnim.textContent = "🍸";
-  if (DOM.matchingTitle) DOM.matchingTitle.textContent = "正在吧檯尋找同時在線的真實夥伴...";
-  if (DOM.matchingSub) DOM.matchingSub.textContent = "正在掃描在線且調酒人格契合的真實玩家";
+  if (DOM.matchingTitle) DOM.matchingTitle.textContent = `正在尋找在線的【${modeLabel}】真實玩家...`;
+  if (DOM.matchingSub) {
+    if (CHAT_STATE.matchMode === "challenging") {
+      const c = APP_STATE.primaryCocktail && APP_STATE.primaryCocktail.compatibility.challenging;
+      DOM.matchingSub.textContent = c
+        ? `搜尋目前在測驗結果頁或吧檯的不相符類型玩家（${c.name}）`
+        : "正在搜尋不相符類型玩家";
+    } else if (CHAT_STATE.matchMode === "other") {
+      DOM.matchingSub.textContent = "正在搜尋其他類型並將隨機配對一位在線真實玩家";
+    } else {
+      DOM.matchingSub.textContent = "正在掃描在測驗結果頁或吧檯等待的契合玩家";
+    }
+  }
   if (DOM.matchingDotsPulse) DOM.matchingDotsPulse.style.display = "flex";
   if (DOM.matchingActionsRow) DOM.matchingActionsRow.style.display = "none";
 }
 
 function showNoOnlineUsersState() {
   if (APP_STATE.phase !== "waiting" || CHAT_STATE.partner) return;
-  const others = getActiveOtherPeers();
-  const totalOther = others.length;
+  const buckets = categorizeMatchablePeers();
+  const mode = CHAT_STATE.matchMode;
+  const matchingCount = (buckets[mode] || []).length;
+  const totalResultsOnline = getMatchablePeers().length;
 
   DOM.chatMatchingOverlay.style.display = "flex";
   if (DOM.matchingGlassAnim) DOM.matchingGlassAnim.textContent = "🕯️";
   if (DOM.matchingTitle) DOM.matchingTitle.textContent = "目前無人在線";
   if (DOM.matchingSub) {
-    if (totalOther === 0) {
+    if (totalResultsOnline === 0) {
       DOM.matchingSub.textContent =
-        "目前沒有其他真人在線。您可保持此畫面等候下一位契合玩家進入，或先返回查看測驗結果。";
+        "目前沒有其他玩家在測驗結果頁或吧檯等待中。您可留在此畫面等候下一位真人加入，或先返回測驗結果。";
+    } else if (matchingCount === 0) {
+      DOM.matchingSub.textContent =
+        `目前無符合「${getMatchModeLabel(mode)}」的真人在線（場內尚有其他類型在線共 ${totalResultsOnline} 人）。您可返回選擇其他對話類型或在此等候。`;
     } else {
       DOM.matchingSub.textContent =
-        `目前無人在線等待配對的契合夥伴（吧檯另有 ${totalOther} 位真實玩家正在進行測驗或瀏覽結果）。您可留在此畫面等候配對，或先返回查看結果。`;
+        `目前在線符合類型的玩家（${matchingCount} 人）尚未接受邀請或正在忙線中，請稍候或重新掃描。`;
     }
   }
   if (DOM.matchingDotsPulse) DOM.matchingDotsPulse.style.display = "none";
@@ -1560,11 +1754,11 @@ function evaluateWaitingMatch() {
   if (APP_STATE.phase !== "waiting" || CHAT_STATE.partner || CHAT_STATE.pendingOffer) return;
 
   const now = Date.now();
-  const candidates = getActiveOtherPeers().filter((peer) => {
-    if (peer.phase !== "waiting") return false;
+  const mode = CHAT_STATE.matchMode;
+  const candidates = getMatchablePeers().filter((peer) => {
     const rejExp = CHAT_STATE.recentlyRejected.get(peer.userId);
     if (rejExp && now < rejExp) return false;
-    return isCompatiblePeer(peer);
+    return isPeerEligibleForMode(peer, mode);
   });
 
   if (candidates.length === 0) {
@@ -1572,32 +1766,42 @@ function evaluateWaitingMatch() {
     return;
   }
 
-  // Prefer mutual compatibility first, then randomize
-  const mutual = candidates.filter((c) => isMutualCompatible(c));
-  const pool = mutual.length > 0 ? mutual : candidates;
+  // Prefer players already in "waiting" over "results" so auto-join happens immediately when possible
+  const waitingFirst = candidates.filter((c) => c.phase === "waiting");
+  const pool = waitingFirst.length > 0 ? waitingFirst : candidates;
   const chosen = pool[Math.floor(Math.random() * pool.length)];
 
   const pairIds = [CHAT_STATE.myUserId, chosen.userId].sort();
   const roomId = `r_${pairIds[0].slice(-6)}_${pairIds[1].slice(-6)}_${Math.random().toString(36).substring(2, 6)}`;
   const offerId = "off_" + Math.random().toString(36).substring(2, 9);
 
+  // Give 15s if target is reading Results page (needs to tap Accept), or 5s if already waiting
+  const timeoutMs = chosen.phase === "waiting" ? 5000 : 15000;
+  const chosenDrink = QUIZ_DATA.cocktails[chosen.cocktailCode] || QUIZ_DATA.cocktails["A"];
+  if (chosen.phase === "results" && DOM.matchingTitle && DOM.matchingSub) {
+    DOM.matchingTitle.textContent = `已配對到【${chosen.nickname || "玩家"}】（${chosenDrink.name}）`;
+    DOM.matchingSub.textContent = "已送出對話邀請，正在等待對方於測驗結果頁點擊進入對話室（約 15 秒）...";
+  }
+
   CHAT_STATE.pendingOffer = {
     offerId,
     targetId: chosen.userId,
     roomId,
+    matchMode: mode,
     timer: setTimeout(() => {
       if (CHAT_STATE.pendingOffer && CHAT_STATE.pendingOffer.offerId === offerId) {
         CHAT_STATE.recentlyRejected.set(chosen.userId, Date.now() + 8000);
         CHAT_STATE.pendingOffer = null;
         evaluateWaitingMatch();
       }
-    }, 3500)
+    }, timeoutMs)
   };
 
   sendSignalToPeer(chosen.userId, {
     type: "MATCH_OFFER",
     offerId,
     roomId,
+    matchMode: mode,
     fromUser: {
       userId: CHAT_STATE.myUserId,
       nickname: APP_STATE.nickname || "訪客",
@@ -1608,6 +1812,7 @@ function evaluateWaitingMatch() {
 }
 
 function unsubscribeCurrentRoom() {
+  clearInterval(CHAT_STATE.roomPingTimer);
   if (CHAT_STATE.mqttClient && CHAT_STATE.mqttConnected && CHAT_STATE.roomId) {
     try {
       CHAT_STATE.mqttClient.unsubscribe(`${MQTT_PREFIX}/room/${CHAT_STATE.roomId}`);
@@ -1615,26 +1820,39 @@ function unsubscribeCurrentRoom() {
   }
 }
 
-function enterPairedRoom(partnerUser, roomId) {
+function enterPairedRoom(partnerUser, roomId, matchMode = "compatible") {
   clearTimeout(CHAT_STATE.matchSearchTimer);
+  clearTimeout(CHAT_STATE.partnerExitGraceTimer);
+  clearInterval(CHAT_STATE.roomPingTimer);
   if (CHAT_STATE.pendingOffer) {
     clearTimeout(CHAT_STATE.pendingOffer.timer);
     CHAT_STATE.pendingOffer = null;
   }
+  if (DOM.inviteModalOverlay) DOM.inviteModalOverlay.classList.remove("active");
+  CHAT_STATE.incomingInvite = null;
 
   const p = APP_STATE.primaryCocktail;
   const partnerDrink = QUIZ_DATA.cocktails[partnerUser.cocktailCode] || QUIZ_DATA.cocktails["A"];
   const myNickname = APP_STATE.nickname || "訪客";
 
-  let matchInfo = p.compatibility.matches.find((m) => m.type === partnerDrink.code);
-  if (!matchInfo) {
-    matchInfo = partnerDrink.compatibility.matches.find((m) => m.type === p.code);
+  let matchReason = "";
+  if (matchMode === "challenging" || p.compatibility.challenging.type === partnerDrink.code) {
+    matchReason = p.compatibility.challenging.reason;
+  } else {
+    let matchInfo = p.compatibility.matches.find((m) => m.type === partnerDrink.code);
+    if (!matchInfo) {
+      matchInfo = partnerDrink.compatibility.matches.find((m) => m.type === p.code);
+    }
+    matchReason = matchInfo
+      ? matchInfo.reason
+      : `${p.name} 與 ${partnerDrink.name} 在吧檯相遇，彼此不同特質能碰撞出全新話題火花！`;
   }
-  const matchReason = matchInfo
-    ? matchInfo.reason
-    : `${p.name} 與 ${partnerDrink.name} 在吧檯相遇，彼此特質正好能激發全新火花。`;
 
   CHAT_STATE.roomId = roomId;
+  CHAT_STATE.roomJoinedAt = Date.now();
+  CHAT_STATE.lastPartnerActivityAt = Date.now();
+  CHAT_STATE.pendingExitReason = null;
+
   CHAT_STATE.partner = {
     id: partnerUser.userId,
     nickname: partnerUser.nickname || "微醺夥伴",
@@ -1655,6 +1873,13 @@ function enterPairedRoom(partnerUser, roomId) {
   }
   publishPresenceNow();
 
+  // Periodic room keepalive ping every 4 seconds
+  CHAT_STATE.roomPingTimer = setInterval(() => {
+    if (APP_STATE.phase === "chatting" && CHAT_STATE.roomId && CHAT_STATE.partner) {
+      sendRoomEvent({ type: "ROOM_PING" });
+    }
+  }, 4000);
+
   sfx.playGlassClink();
   DOM.chatMatchingOverlay.style.display = "none";
   DOM.chatStatusBanner.style.display = "none";
@@ -1674,8 +1899,9 @@ function enterPairedRoom(partnerUser, roomId) {
   DOM.activeTopicDisplay.textContent = "請選擇主題";
   DOM.activeTopicChooserRole.textContent = "";
 
-  appendSystemNotice(`✦ 已成功為【${myNickname}】配對在線玩家【${CHAT_STATE.partner.nickname}】（${partnerDrink.name}｜${partnerDrink.archetype}）✦`);
-  appendSystemNotice(`契合優勢：${matchReason}`);
+  const modeBadge = getMatchModeLabel(matchMode);
+  appendSystemNotice(`✦ 【${modeBadge}】已成功為【${myNickname}】配對在線玩家【${CHAT_STATE.partner.nickname}】（${partnerDrink.name}｜${partnerDrink.archetype}）✦`);
+  appendSystemNotice(`特質互動觀察：${matchReason}`);
 
   openTopicSelectionModal("main");
 }
@@ -1990,11 +2216,34 @@ function handleSendMessage() {
   });
 }
 
-// Partner Exit & Auto Re-matching with real players
-function handlePartnerExit(reasonText = "對方已退出對話室") {
+// Partner Exit with 10-second post-join grace window & Auto Re-matching
+function scheduleOrTriggerPartnerExit(reasonText = "對方已離開") {
+  if (!CHAT_STATE.partner || APP_STATE.phase !== "chatting") return;
+
+  const elapsed = Date.now() - CHAT_STATE.roomJoinedAt;
+  if (elapsed < 10000) {
+    // Wait until 10 seconds have passed after connecting before showing exit
+    CHAT_STATE.pendingExitReason = reasonText;
+    clearTimeout(CHAT_STATE.partnerExitGraceTimer);
+    CHAT_STATE.partnerExitGraceTimer = setTimeout(() => {
+      if (CHAT_STATE.partner && APP_STATE.phase === "chatting" && CHAT_STATE.pendingExitReason) {
+        const reason = CHAT_STATE.pendingExitReason;
+        CHAT_STATE.pendingExitReason = null;
+        executePartnerExit(reason);
+      }
+    }, 10000 - elapsed);
+    return;
+  }
+
+  executePartnerExit(reasonText);
+}
+
+function executePartnerExit(reasonText = "對方已退出對話室") {
   if (!CHAT_STATE.partner) return;
 
   const leftName = CHAT_STATE.partner.nickname || "對方";
+  clearTimeout(CHAT_STATE.partnerExitGraceTimer);
+  CHAT_STATE.pendingExitReason = null;
   unsubscribeCurrentRoom();
   CHAT_STATE.partner = null;
   CHAT_STATE.roomId = null;
@@ -2008,7 +2257,7 @@ function handlePartnerExit(reasonText = "對方已退出對話室") {
   DOM.chatPartnerStatusText.textContent = "對方已離開";
 
   DOM.chatStatusBanner.style.display = "flex";
-  DOM.chatStatusBannerText.textContent = `${leftName} 已退出，正在重新搜尋其他在線的契合玩家...`;
+  DOM.chatStatusBannerText.textContent = `${leftName} 已離開，正在為您重新搜尋在線玩家...`;
   appendSystemNotice(`⚠️ ${leftName} ${reasonText}`);
 
   APP_STATE.phase = "waiting";
@@ -2028,6 +2277,8 @@ function handlePartnerExit(reasonText = "對方已退出對話室") {
 function leaveChatRoom() {
   sfx.playGlassClink();
   clearTimeout(CHAT_STATE.matchSearchTimer);
+  clearTimeout(CHAT_STATE.partnerExitGraceTimer);
+  CHAT_STATE.pendingExitReason = null;
   if (CHAT_STATE.pendingOffer) {
     clearTimeout(CHAT_STATE.pendingOffer.timer);
     CHAT_STATE.pendingOffer = null;
@@ -2047,6 +2298,7 @@ function leaveChatRoom() {
 
   // Return to results view layer 3
   switchResultLayer(3);
+  updateLayer3OnlineCounts();
   showView(DOM.viewResults);
   showToast("已回到測驗結果頁面");
 }
@@ -2185,8 +2437,20 @@ function initEvents() {
   DOM.btnRetake.addEventListener("click", () => startQuiz(true));
   DOM.btnDownloadCard.addEventListener("click", generateDownloadableCard);
 
-  // Chatroom entry & retry/cancel buttons
-  DOM.btnStartPartnerChat.addEventListener("click", startPartnerChat);
+  // Chatroom entry buttons (3 modes) & retry/cancel/invite buttons
+  DOM.btnStartPartnerChat.addEventListener("click", () => startPartnerChat("compatible"));
+  if (DOM.btnStartChallengingChat) {
+    DOM.btnStartChallengingChat.addEventListener("click", () => startPartnerChat("challenging"));
+  }
+  if (DOM.btnStartOtherChat) {
+    DOM.btnStartOtherChat.addEventListener("click", () => startPartnerChat("other"));
+  }
+  if (DOM.btnAcceptInvite) {
+    DOM.btnAcceptInvite.addEventListener("click", acceptIncomingInvite);
+  }
+  if (DOM.btnDeclineInvite) {
+    DOM.btnDeclineInvite.addEventListener("click", declineIncomingInvite);
+  }
   if (DOM.btnRetryMatch) {
     DOM.btnRetryMatch.addEventListener("click", () => {
       sfx.playGlassClink();
